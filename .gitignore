@@ -1,0 +1,8 @@
+.DS_Store
+*.app/
+dist/
+build/
+windows/bin/
+windows/obj/
+core/compiled_pet.html
+*.zip

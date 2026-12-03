@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: transparent !important;
+    user-select: none; -webkit-user-select: none;
+    font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  #cv {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    display: block; background: transparent;
+  }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<script>
+(() => {
+  const CHAR_KEYS = ["c1_motong", "c2_maorong", "c3_niantu", "c4_laozu", "c18_baoya", "c20_jiwo"];
+  const FRAME_NAMES = ["idle", "walkA", "walkB", "cheer", "sit"];
+
+  const RAW_ASSETS = {
+    // 6 characters x 5 articulated frames (idle + walkA + walkB + cheer + sit)
+    c1_motong_idle: "__URI_c1_motong_idle__",
+    c1_motong_walkA: "__URI_c1_motong_walkA__",
+    c1_motong_walkB: "__URI_c1_motong_walkB__",
+    c1_motong_cheer: "__URI_c1_motong_cheer__",
+    c1_motong_sit: "__URI_c1_motong_sit__",
+
+    c2_maorong_idle: "__URI_c2_maorong_idle__",
+    c2_maorong_walkA: "__URI_c2_maorong_walkA__",
+    c2_maorong_walkB: "__URI_c2_maorong_walkB__",
+    c2_maorong_cheer: "__URI_c2_maorong_cheer__",
+    c2_maorong_sit: "__URI_c2_maorong_sit__",
+
+    c3_niantu_idle: "__URI_c3_niantu_idle__",
+    c3_niantu_walkA: "__URI_c3_niantu_walkA__",
+    c3_niantu_walkB: "__URI_c3_niantu_walkB__",
+    c3_niantu_cheer: "__URI_c3_niantu_cheer__",
+    c3_niantu_sit: "__URI_c3_niantu_sit__",
+
+    c4_laozu_idle: "__URI_c4_laozu_idle__",
+    c4_laozu_walkA: "__URI_c4_laozu_walkA__",
+    c4_laozu_walkB: "__URI_c4_laozu_walkB__",
+    c4_laozu_cheer: "__URI_c4_laozu_cheer__",
+    c4_laozu_sit: "__URI_c4_laozu_sit__",
+
+    c18_baoya_idle: "__URI_c18_baoya_idle__",
+    c18_baoya_walkA: "__URI_c18_baoya_walkA__",
+    c18_baoya_walkB: "__URI_c18_baoya_walkB__",
+    c18_baoya_cheer: "__URI_c18_baoya_cheer__",
+    c18_baoya_sit: "__URI_c18_baoya_sit__",
+
+    c20_jiwo_idle: "__URI_c20_jiwo_idle__",
+    c20_jiwo_walkA: "__URI_c20_jiwo_walkA__",
+    c20_jiwo_walkB: "__URI_c20_jiwo_walkB__",
+    c20_jiwo_cheer: "__URI_c20_jiwo_cheer__",
+    c20_jiwo_sit: "__URI_c20_jiwo_sit__",
+
+    // 3D Props
+    cauldron_3d: "__URI_cauldron_3d__",
+    cauldron_boom_3d: "__URI_cauldron_boom_3d__",
+    ride_sword_3d: "__URI_ride_sword_3d__",
+    mini_dragon_3d: "__URI_mini_dragon_3d__",
+    milk_bottle_3d: "__URI_milk_bottle_3d__",
+    radish_3d: "__URI_radish_3d__",
+    umbrella_3d: "__URI_umbrella_3d__",
+  };
+
+  const CHAR_NAMES = {
+    c1_motong: "魔童小师弟",
+    c2_maorong: "毛绒小师妹",
+    c3_niantu: "粘土小道童",
+    c4_laozu: "三岁小老祖",
+    c18_baoya: "龅牙胖师弟",
+    c20_jiwo: "鸡窝炸炉狂",
+  };
+
+  const BASE_IMGS = {};
+  const OUTFIT_CACHE = {}; // `${charKey}_${frameName}_${outfitIdx}` -> canvas
+
+  Object.entries(RAW_ASSETS).forEach(([k, uri]) => {
+    const im = new Image();
+    im.src = uri;
+    BASE_IMGS[k] = im;
+  });
+
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d !== 0) {
+      if (mx === r) h = ((g - b) / d) % 6;
+      else if (mx === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60; if (h < 0) h += 360;
+    }
+    return [h, mx === 0 ? 0 : d / mx, mx];
+  }
+
+  function hsvToRgb(h, s, v) {
+    const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+
+  // Per-character 3-outfit HSV recoloring across ALL 5 animated frames
+  function getCharFrame(key, frameName = "idle", outfitIdx = 0) {
+    const assetKey = `${key}_${frameName}`;
+    const base = BASE_IMGS[assetKey] || BASE_IMGS[`${key}_idle`];
+    if (!base || !base.complete || !base.naturalWidth) return null;
+    if (!outfitIdx) return base;
+
+    const ck = `${assetKey}_${outfitIdx}`;
+    if (OUTFIT_CACHE[ck]) return OUTFIT_CACHE[ck];
+
+    const oc = document.createElement("canvas");
+    oc.width = base.naturalWidth; oc.height = base.naturalHeight;
+    const octx = oc.getContext("2d", { willReadFrequently: true });
+    octx.drawImage(base, 0, 0);
+    const id = octx.getImageData(0, 0, oc.width, oc.height);
+    const d = id.data;
+    const w = oc.width, h = oc.height;
+
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 20) continue;
+      const yf = Math.floor((i / 4) / w) / h;
+      const [deg, ss, vv] = rgbToHsv(d[i], d[i + 1], d[i + 2]);
+      let rgb = null;
+
+      if (key === "c1_motong") {
+        if (yf > 0.48) {
+          const isRed = (deg >= 338 || deg <= 16) && ss > 0.35 && vv > 0.16;
+          const isDark = vv < 0.32 && ss < 0.48;
+          if (outfitIdx === 1) {
+            if (isRed) rgb = hsvToRgb(190, Math.min(0.85, ss * 1.05), Math.min(0.88, vv * 1.08));
+            else if (isDark) rgb = hsvToRgb(205, 0.42, Math.min(0.62, vv * 1.45 + 0.10));
+          } else if (outfitIdx === 2) {
+            if (isRed) rgb = hsvToRgb(282, Math.min(0.82, ss), Math.min(0.88, vv * 1.05));
+            else if (isDark) rgb = hsvToRgb(268, 0.46, Math.min(0.55, vv * 1.35 + 0.08));
+          }
+        }
+      } else if (key === "c2_maorong") {
+        if (yf > 0.45 && (deg >= 336 || deg <= 18) && ss > 0.36 && vv > 0.18) {
+          if (outfitIdx === 1) rgb = hsvToRgb(186, Math.min(0.76, ss * 0.95), Math.min(0.85, vv * 1.02));
+          else if (outfitIdx === 2) rgb = hsvToRgb(285, Math.min(0.68, ss * 0.86), Math.min(0.88, vv * 1.06));
+        }
+      } else if (key === "c3_niantu") {
+        if (deg >= 150 && deg <= 220 && ss > 0.18 && vv > 0.18) {
+          if (outfitIdx === 1) rgb = hsvToRgb(354, Math.min(0.84, ss * 1.25 + 0.12), Math.min(0.90, vv * 0.96));
+          else if (outfitIdx === 2) rgb = hsvToRgb(245, Math.min(0.38, ss * 0.65), Math.max(0.16, vv * 0.42));
+        }
+      } else if (key === "c4_laozu") {
+        if (yf > 0.44 && ss < 0.24 && vv > 0.56 && !(deg >= 120 && deg <= 185 && ss > 0.14)) {
+          if (outfitIdx === 1) rgb = hsvToRgb(182, 0.36, Math.min(0.94, vv * 0.95));
+          else if (outfitIdx === 2) rgb = hsvToRgb(264, 0.48, Math.max(0.24, vv * 0.44));
+        }
+      } else if (key === "c18_baoya") {
+        if (deg >= 155 && deg <= 220 && ss > 0.20 && vv > 0.18) {
+          if (outfitIdx === 1) rgb = hsvToRgb(356, Math.min(0.86, ss * 1.15 + 0.10), Math.min(0.90, vv * 0.96));
+          else if (outfitIdx === 2) rgb = hsvToRgb(274, Math.min(0.74, ss * 0.95 + 0.08), Math.min(0.90, vv * 0.96));
+        }
+      } else if (key === "c20_jiwo") {
+        if (yf > 0.48 && deg >= 130 && deg <= 210 && ss > 0.14 && vv > 0.14) {
+          if (outfitIdx === 1) rgb = hsvToRgb(8, Math.min(0.82, ss * 1.45 + 0.12), Math.min(0.86, vv * 1.02));
+          else if (outfitIdx === 2) rgb = hsvToRgb(268, Math.min(0.68, ss * 1.30 + 0.10), Math.min(0.84, vv));
+        }
+      }
+
+      if (rgb) { d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; }
+    }
+    octx.putImageData(id, 0, 0);
+    OUTFIT_CACHE[ck] = oc;
+    return oc;
+  }
+
+  function getProp(key) {
+    const im = BASE_IMGS[key];
+    return (im && im.complete && im.naturalWidth) ? im : null;
+  }
+
+  function postHost(obj) {
+    try {
+      if (window.webkit?.messageHandlers?.petHost) window.webkit.messageHandlers.petHost.postMessage(obj);
+      else if (window.chrome?.webview) window.chrome.webview.postMessage(obj);
+    } catch (_) {}
+  }
+
+  // ==================== Optional Cute SFX ====================
+  let soundOn = false, actx = null;
+  function ensureAudio() {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === "suspended") actx.resume();
+  }
+  function sfxPop(freq = 680, dur = 0.11) {
+    if (!soundOn) return; ensureAudio();
+    const now = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(freq, now); o.frequency.exponentialRampToValueAtTime(freq * 1.35, now + dur);
+    g.gain.setValueAtTime(0.055, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g); g.connect(actx.destination); o.start(now); o.stop(now + dur + 0.02);
+  }
+  function sfxWoodfish() {
+    if (!soundOn) return; ensureAudio();
+    const now = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime(340, now); o.frequency.exponentialRampToValueAtTime(190, now + 0.09);
+    g.gain.setValueAtTime(0.075, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    o.connect(g); g.connect(actx.destination); o.start(now); o.stop(now + 0.11);
+  }
+  function sfxPill() {
+    if (!soundOn) return; ensureAudio();
+    const now = actx.currentTime;
+    [523, 659, 784, 1046].forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "sine"; o.frequency.setValueAtTime(f, now + i * 0.05);
+      g.gain.setValueAtTime(0.05, now + i * 0.05); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.34);
+      o.connect(g); g.connect(actx.destination); o.start(now + i * 0.05); o.stop(now + i * 0.05 + 0.36);
+    });
+  }
+  function sfxBoom() {
+    if (!soundOn) return; ensureAudio();
+    const now = actx.currentTime, len = Math.floor(actx.sampleRate * 0.42);
+    const buf = actx.createBuffer(1, len, actx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (actx.sampleRate * 0.13));
+    const src = actx.createBufferSource(); src.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type = "lowpass"; f.frequency.setValueAtTime(480, now);
+    const g = actx.createGain(); g.gain.setValueAtTime(0.16, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(now);
+  }
+
+  // ==================== Full-Screen Canvas & Sizing ====================
+  const cv = document.getElementById("cv");
+  const ctx = cv.getContext("2d");
+  let W = window.innerWidth || 1440;
+  let H = window.innerHeight || 875;
+  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  let uiScale = 0.72;
+  function setScaleMode(mode) {
+    uiScale = mode === "large" ? 1.05 : mode === "medium" ? 0.86 : 0.72;
+  }
+  function charBaseH() { return Math.round(106 * uiScale); }
+  function cauldronW() { return Math.round(84 * uiScale); }
+  function cauldronH() { return Math.round(86 * uiScale); }
+  function miniCauldronS() { return Math.round(30 * uiScale); }
+
+  function resizeCanvas(nw, nh) {
+    W = Math.max(480, nw || window.innerWidth || 1440);
+    H = Math.max(360, nh || window.innerHeight || 875);
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", () => resizeCanvas(window.innerWidth, window.innerHeight));
+
+  // ==================== 4 Completely Independent Full-Screen Objects ====================
+  // Main Cauldron, Mini Task Cauldron anchor, Left Baby, and Right Baby ALL move freely anywhere on screen!
+  const cauldron = {
+    x: W - 230, y: H - 132,
+    boom: false, glow: 0.25, scaleY: 1, shockRing: 0,
+  };
+  const miniAnchor = { x: 279, y: 360 };
+
+  function makeActor(id, charKey, outfit, x, y, bubbleCol) {
+    return {
+      id, charKey, outfit,
+      x, y, homeX: x, homeY: y,
+      vx: 0, vy: 0, flip: 1,
+      sx: 1, sy: 1, rot: 0, spinBoost: 0,
+      animFrame: "idle", // "idle" | "walkA" | "walkB" | "cheer" | "sit"
+      animLockUntil: 0,
+      soot: 0,
+      ridingSword: false, ridingDragon: false,
+      prop: null,
+      pokeCount: 0, pokeResetAt: 0,
+      bubble: "", bubbleEnd: 0, bubbleCol,
+      trail: [],
+    };
+  }
+
+  const leftA = makeActor("left", "c1_motong", 0, cauldron.x - 66, cauldron.y, "#f59e0b");
+  const rightA = makeActor("right", "c2_maorong", 0, cauldron.x + 66, cauldron.y, "#38bdf8");
+
+  function saveAllPositions() {
+    postHost({
+      cmd: "savePos",
+      cx: cauldron.x, cy: cauldron.y,
+      lx: leftA.homeX, ly: leftA.homeY,
+      rx: rightA.homeX, ry: rightA.homeY,
+      mx: miniAnchor.x, my: miniAnchor.y,
+    });
+  }
+
+  let activeTasks = [];
+  let demoLockUntil = 0;
+  let hoveredMiniTask = null;
+  const flyingPills = [];
+  const flyingTalismans = [];
+  let duoOrb = null;
+  let spawnedRadish = null;
+  let thunderBolt = null;
+  const particles = [];
+  const floaters = [];
+
+  let frame = 0;
+  let nextAutoSkitAt = performance.now() + 5500;
+  let autoSkitBag = [];
+  let isWorking = false;
+  let currentSkit = null;
+  let grabbedActor = null;
+  let isDraggingCauldron = false;
+  let lastCursorX = W / 2, lastCursorY = H / 2;
+  let lastHitReport = 0;
+  let lastClickInfo = { id: null, time: 0 };
+  let duoSkitIdx = 0;
+
+  function say(actor, text, ms = 2900, col = null) {
+    actor.bubble = text;
+    actor.bubbleEnd = performance.now() + ms;
+    if (col) actor.bubbleCol = col;
+  }
+
+  function spawnParticles(x, y, col, count = 12, kind = "spark") {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const sp = kind === "smoke" ? (0.7 + Math.random() * 1.5) : (1.2 + Math.random() * 3.6);
+      particles.push({
+        x: x + (Math.random() - 0.5) * 16,
+        y: y + (Math.random() - 0.5) * 12,
+        vx: Math.cos(ang) * sp,
+        vy: kind === "smoke" ? (-1.0 - Math.random() * 1.5) : (Math.sin(ang) * sp - 1.6),
+        r: kind === "smoke" ? (6 + Math.random() * 10) : (2.0 + Math.random() * 3.0),
+        life: 1.0, col, kind
+      });
+    }
+  }
+
+  function spawnFloater(x, y, text, col = "#fde047", size = 13) {
+    floaters.push({ x, y, text, col, size, life: 1.0 });
+  }
+
+  function floatingMiniPos(idx, total) {
+    // Stacks neatly down from user's independently placed miniAnchor (full-screen movable!)
+    return {
+      x: Math.max(24, Math.min(W - 24, miniAnchor.x)),
+      y: Math.max(28, Math.min(H - 28, miniAnchor.y + idx * 44)),
+    };
+  }
+
+  function updateTaskSlots(tasks) {
+    if (performance.now() < demoLockUntil) return;
+    const arr = (tasks || []).slice(0, 4);
+    activeTasks = arr.map((t, i) => {
+      const p = floatingMiniPos(i, arr.length);
+      return { id: t.id || `t${i}`, title: t.title || "炼丹任务", x: p.x, y: p.y };
+    });
+    isWorking = activeTasks.length > 0;
+  }
+
+  function launchPillFromMini(convId, isBoom = false) {
+    const fb = floatingMiniPos(0, 1);
+    let sx = fb.x, sy = fb.y;
+    const idx = activeTasks.findIndex(t => t.id === convId);
+    if (idx >= 0) {
+      sx = activeTasks[idx].x; sy = activeTasks[idx].y;
+      activeTasks.splice(idx, 1);
+    }
+    spawnParticles(sx, sy, isBoom ? "rgba(50,46,58,0.85)" : "#fde047", 18, isBoom ? "smoke" : "spark");
+    const tx = cauldron.x, ty = cauldron.y - cauldronH() * 0.56;
+    const dist = Math.hypot(tx - sx, ty - sy);
+    // Long-range majestic golden comet arc when far away, tight quick dive when nearby!
+    const arcLift = Math.max(55, Math.min(240, dist * 0.28));
+    const cpx = (sx + tx) * 0.5 + (Math.abs(tx - sx) < 40 ? (Math.random() > 0.5 ? 55 : -55) : 0);
+    const cpy = Math.min(sy, ty) - arcLift;
+    const frames = Math.max(36, Math.min(76, Math.round(32 + dist * 0.042)));
+    flyingPills.push({
+      sx, sy, tx, ty, cpx, cpy,
+      t: 0, speed: 1.0 / frames, isBoom, dist, trail: [],
+    });
+  }
+
+  function pinMiniForPlacement() {
+    demoLockUntil = performance.now() + 12000;
+    const p0 = floatingMiniPos(0, 1);
+    activeTasks = [{ id: "pin_place", title: "按住我拖到全屏任意位置（12秒后自动隐藏）", x: p0.x, y: p0.y }];
+    spawnParticles(p0.x, p0.y, "#fde047", 14, "spark");
+    say(leftA, "📌 小丹炉亮出来啦，直接按住拖到你想放的地方！", 3600, "#fde047");
+    setTimeout(() => {
+      activeTasks = activeTasks.filter(t => t.id !== "pin_place");
+    }, 12100);
+  }
+
+  function onPillLanded(fp) {
+    if (fp.isBoom) { startSkit("boom", 240, {}, false); return; }
+    cauldron.boom = false; cauldron.glow = 1.6; cauldron.scaleY = 0.72; cauldron.shockRing = 1.0;
+    spawnParticles(cauldron.x, cauldron.y - cauldronH() * 0.55, "#fde047", 28, "spark");
+    spawnFloater(cauldron.x, cauldron.y - cauldronH() - 16, "✨ 丹成了！", "#fde047", 17);
+    leftA.vy = -6.5; rightA.vy = -6.5;
+    leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+    leftA.animLockUntil = performance.now() + 2600;
+    rightA.animLockUntil = performance.now() + 2600;
+    say(leftA, "✨ 丹成了！一遍过！", 3000, "#f59e0b");
+    say(rightA, "👏 耶！极品金丹到手！", 3000, "#facc15");
+    sfxPill();
+  }
+
+  function demoFlyingPill() {
+    demoLockUntil = performance.now() + 5600;
+    const p0 = floatingMiniPos(0, 2), p1 = floatingMiniPos(1, 2);
+    activeTasks = [
+      { id: "d1", title: "青云宗炼丹任务", x: p0.x, y: p0.y },
+      { id: "d2", title: "爆款脚本生成", x: p1.x, y: p1.y },
+    ];
+    isWorking = true;
+    say(leftA, "🔥 小丹炉开火炼丹咯！", 2600, "#fb923c");
+    setTimeout(() => launchPillFromMini("d2", false), 1500);
+    setTimeout(() => { launchPillFromMini("d1", false); isWorking = false; }, 3200);
+  }
+
+  // ==================== Auto Skits Perform Right at EACH Baby's Own (homeX, homeY)! ====================
+  const AUTO_SKIT_POOL = [
+    "thunder", "talismans", "drink_milk", "bossy", "hotpot",
+    "radish", "dragon_ride", "mirror", "cheer_flag", "umbrella",
+    "sword_duo", "woodfish"
+  ];
+
+  function pickNextAutoSkit() {
+    if (autoSkitBag.length === 0) {
+      autoSkitBag = [...AUTO_SKIT_POOL].sort(() => Math.random() - 0.5);
+    }
+    return autoSkitBag.pop();
+  }
+
+  function clearActorProps() {
+    [leftA, rightA].forEach(a => {
+      a.ridingSword = false; a.ridingDragon = false; a.prop = null; a.trail = [];
+    });
+    duoOrb = null; thunderBolt = null; spawnedRadish = null;
+  }
+
+  function startSkit(name, duration = 220, data = {}, isInteractive = false) {
+    clearActorProps();
+    currentSkit = { name, tick: 0, duration, data, isInteractive };
+    nextAutoSkitAt = performance.now() + 9500 + Math.random() * 5500;
+
+    if (name === "thunder") {
+      const victim = Math.random() > 0.5 ? leftA : rightA;
+      const buddy = victim === leftA ? rightA : leftA;
+      currentSkit.data = { victim, buddy };
+      thunderBolt = { x: victim.x, y: victim.y - charBaseH() - 34, target: victim, phase: 0 };
+      say(victim, "☁️ 咦？头顶咋飘来朵小乌云…", 1800, "#c084fc");
+    } else if (name === "talismans") {
+      // Pure golden decorative talisman slips (ZERO letters stamped on cauldron!)
+      leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+      say(leftA, "🧧 急急如律令！诸 Bug 退散！", 2800, "#fde047");
+      say(rightA, "🧧 金符加持包一遍过！", 2600, "#facc15");
+      for (let idx = 0; idx < 4; idx++) {
+        setTimeout(() => {
+          flyingTalismans.push({
+            sx: leftA.x, sy: leftA.y - charBaseH() * 0.6,
+            tx: cauldron.x + (idx - 1.5) * 10, ty: cauldron.y - cauldronH() * 0.52,
+            t: 0
+          });
+          sfxPop(760 + idx * 55, 0.08);
+        }, idx * 170);
+      }
+    } else if (name === "drink_milk") {
+      leftA.prop = "milk"; rightA.prop = "milk";
+      leftA.animFrame = "sit"; rightA.animFrame = "sit";
+      say(leftA, "🍼 原地坐下吨吨喝灵奶~", 3000, "#5eead4");
+      setTimeout(() => { if (currentSkit?.name === "drink_milk") say(rightA, "🍼 嗝~满血复活继续干！", 2500, "#fde047"); }, 1300);
+    } else if (name === "bossy") {
+      const boss = Math.random() > 0.5 ? leftA : rightA;
+      const sub = boss === leftA ? rightA : leftA;
+      currentSkit.data = { boss, sub };
+      boss.vy = -5; boss.animFrame = "cheer"; sub.animFrame = "sit";
+      say(boss, "👑 放肆！本座三岁半，Bug 退下！", 3200, "#fde047");
+      setTimeout(() => { if (currentSkit?.name === "bossy") say(sub, "🙇 恭迎三岁半小老祖！", 2500, "#5eead4"); }, 700);
+    } else if (name === "hotpot") {
+      // Stays at each baby's OWN spot (steaming mini hotpot bubbles around cauldron or baby!)
+      currentSkit.data = { caught: false };
+      leftA.animFrame = "sit"; rightA.animFrame = "sit";
+      say(leftA, "🍲 嘘！趁宗主不注意偷偷涮两颗丸子~", 3000, "#fb923c");
+      setTimeout(() => { if (currentSkit?.name === "hotpot" && !currentSkit.data.caught) say(rightA, "🥬 我再偷放两片青菜嘿嘿~", 2600, "#4ade80"); }, 850);
+    } else if (name === "radish") {
+      leftA.animFrame = "cheer";
+      say(leftA, "✨ 变！看我原地变件上古神器——", 1600, "#a78bfa");
+      setTimeout(() => {
+        if (currentSkit?.name !== "radish") return;
+        const rx = leftA.x + (leftA.flip >= 0 ? 38 : -38);
+        spawnParticles(rx, leftA.y - 36, "#ffffff", 18, "smoke");
+        spawnedRadish = { x: rx, y: leftA.y - 42, floorY: leftA.homeY, vy: -4.5 };
+        leftA.animFrame = "sit"; rightA.animFrame = "cheer";
+        say(leftA, "😳 咦…咋变出根大白萝卜？", 2800, "#fb7185");
+        say(rightA, "🤣 哈哈晚上加餐炖萝卜汤！", 2800, "#4ade80");
+        sfxPop(320, 0.14);
+      }, 900);
+    } else if (name === "dragon_ride") {
+      const rider = Math.random() > 0.5 ? leftA : rightA;
+      const watcher = rider === leftA ? rightA : leftA;
+      rider.ridingDragon = true; rider.animFrame = "cheer";
+      currentSkit.data = { rider, watcher, dir: rider.homeX > W / 2 ? -1 : 1 };
+      say(rider, "🐉 驾！骑胖小金龙兜一圈就回来~", 3200, "#fde047");
+      say(watcher, "🐉 哇！骑完换我骑呀！", 2500, "#38bdf8");
+    } else if (name === "mirror") {
+      leftA.prop = "mirror"; leftA.animFrame = "walkA";
+      say(leftA, "🪞 照照铜镜，今天也是全宗最靓~", 3000, "#f472b6");
+      setTimeout(() => { if (currentSkit?.name === "mirror") say(rightA, "🙄 哎呀别照啦手脚动起来！", 2400, "#38bdf8"); }, 1100);
+    } else if (name === "cheer_flag") {
+      rightA.prop = "flag"; rightA.animFrame = "cheer";
+      say(rightA, "🚩 加油冲鸭！这把肯定一遍过！", 3000, "#fb7185");
+      say(leftA, "🔥 收到打 call！干劲拉满！", 2800, "#f59e0b");
+    } else if (name === "umbrella") {
+      leftA.prop = "umbrella"; leftA.animFrame = "cheer"; rightA.animFrame = "sit";
+      thunderBolt = { x: leftA.x, y: leftA.y - charBaseH() - 50, target: leftA, phase: 0, blocked: true };
+      say(leftA, "☔ 别怕！我撑油纸伞替你挡天雷！", 3000, "#fb7185");
+      say(rightA, "🥺 躲伞下面偷看安全感拉满~", 3000, "#5eead4");
+    } else if (name === "sword_duo") {
+      leftA.ridingSword = true; rightA.ridingSword = true;
+      leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+      say(leftA, "⚔️ 踩飞剑原地兜风咯~咻！", 2800, "#5eead4");
+      say(rightA, "⚔️ 看谁御剑更稳！", 2800, "#38bdf8");
+    } else if (name === "woodfish") {
+      leftA.animFrame = "sit";
+      say(leftA, "🥁 坐地敲木鱼，功德+1 Bug-1！", 2800, "#fde047");
+    } else if (name === "boom") {
+      cauldron.boom = true; cauldron.glow = 0; cauldron.scaleY = 0.72;
+      leftA.soot = 1; rightA.soot = 1;
+      leftA.vy = -5.5; rightA.vy = -5.5;
+      leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+      spawnParticles(cauldron.x, cauldron.y - cauldronH() * 0.5, "rgba(45,42,52,0.85)", 22, "smoke");
+      spawnFloater(cauldron.x, cauldron.y - cauldronH() - 16, "💥 炸炉了！", "#fb7185", 17);
+      say(leftA, "咳咳！明明是你火开太大！👉", 3300, "#f43f5e");
+      setTimeout(() => { if (currentSkit?.name === "boom") say(rightA, "👈 冤枉！是你放错草药！", 3100, "#f43f5e"); }, 650);
+      sfxBoom();
+    } else if (name === "face_nuzzle") {
+      const anchor = data.anchor || leftA;
+      currentSkit.data = { ax: anchor.homeX, ay: anchor.homeY };
+      say(leftA, "💗 碰头贴贴~加满欧气！", 2800, "#f472b6");
+      say(rightA, "💗 贴贴！今天稳过！", 2800, "#5eead4");
+      sfxPop(780, 0.12);
+    } else if (name === "pass_pill") {
+      say(leftA, "🟡 接好！隔空传金丹给你咯！", 2800, "#fde047");
+      say(rightA, "🟡 稳稳接住！回传！", 2800, "#5eead4");
+    } else if (name === "stack") {
+      const top = data.top || "right";
+      currentSkit.data = { top };
+      say(top === "left" ? leftA : rightA, "🤸 叠罗汉骑头看风景咯！", 2800, "#38bdf8");
+      say(top === "left" ? rightA : leftA, "哎呀别踩歪我发型！", 2800, "#f59e0b");
+    } else if (name === "chase") {
+      say(rightA, "🎀 嘿嘿偷拿你零食快跑~", 2400, "#38bdf8");
+      say(leftA, "😤 站住！别跑！", 2800, "#fb7185");
+    } else if (name === "rps") {
+      const ch = ["✊", "✌️", "✋"];
+      currentSkit.data = { g: ch[Math.floor(Math.random() * 3)], b: ch[Math.floor(Math.random() * 3)], win: Math.random() > 0.5 ? "left" : "right" };
+      say(leftA, "✊ 石头剪刀布抢金丹！", 1600, "#f59e0b");
+      say(rightA, "✌️ 来呀谁怕谁！", 1600, "#38bdf8");
+    } else if (name === "spar") {
+      const anchor = data.anchor || leftA;
+      currentSkit.data = { ax: anchor.homeX, ay: anchor.homeY };
+      say(leftA, "🥊 看招！仙门小连招！", 2600, "#f59e0b");
+      say(rightA, "🥊 接我一记胖娃掌！", 2600, "#38bdf8");
+    }
+  }
+
+  function cleanBoomAsh() {
+    cauldron.boom = false; cauldron.scaleY = 0.88;
+    leftA.soot = 0; rightA.soot = 0;
+    leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+    spawnParticles(leftA.x, leftA.y - charBaseH() * 0.6, "#f472b6", 10, "heart");
+    spawnParticles(rightA.x, rightA.y - charBaseH() * 0.6, "#f472b6", 10, "heart");
+    say(leftA, "🧹 拍掉黑灰又香喷喷啦！", 2600, "#f472b6");
+    say(rightA, "💕 下次配合好绝不炸炉！", 2600, "#5eead4");
+    sfxPop(760, 0.12);
+    if (currentSkit?.name === "boom") currentSkit = null;
+  }
+
+  // ==================== Physics + Real Limb-Stepping Animation Engine ====================
+  function updatePhysics(a) {
+    if (a === grabbedActor) return;
+    const isFlying = a.ridingSword || a.ridingDragon;
+    if (!isFlying && (a.y < a.homeY || a.vy !== 0)) {
+      a.vy += 0.55;
+      a.y += a.vy;
+      if (a.y >= a.homeY) {
+        a.y = a.homeY;
+        if (a.vy > 3.2) { a.sx = 1.26; a.sy = 0.74; sfxPop(260, 0.08); }
+        a.vy = 0;
+      }
+    }
+    a.sx += (1 - a.sx) * 0.18;
+    a.sy += (1 - a.sy) * 0.18;
+    if (a.spinBoost > 0) {
+      a.rot += 0.36; a.spinBoost--;
+      if (a.spinBoost === 0) a.rot = 0;
+    } else {
+      const targetTilt = isFlying ? (a.vx * 0.032) : (a.vx * 0.025);
+      a.rot += (targetTilt - a.rot) * 0.16;
+    }
+    a.x = Math.max(36, Math.min(W - 36, a.x + a.vx));
+    a.vx *= 0.85;
+
+    // Automatic limb stepping animation whenever moving!
+    if (performance.now() > a.animLockUntil && !currentSkit) {
+      if (Math.abs(a.vx) > 0.32) {
+        const stepPhase = Math.floor(frame / 8) % 2;
+        a.animFrame = stepPhase === 0 ? "walkA" : "walkB";
+      } else if (a.vy < -1.5) {
+        a.animFrame = "cheer";
+      }
+    }
+  }
+
+  function stepSkit() {
+    const now = performance.now();
+
+    if (grabbedActor) {
+      grabbedActor.animFrame = (Math.floor(frame / 9) % 2 === 0) ? "cheer" : "walkA";
+      const other = grabbedActor === leftA ? rightA : leftA;
+      other.flip = grabbedActor.x >= other.x ? 1 : -1;
+      other.rot = Math.max(-0.18, Math.min(0.18, (grabbedActor.x - other.x) * 0.001));
+      return;
+    }
+
+    // Periodic automatic short-drama actions right at each baby's OWN spot!
+    if (!currentSkit && !cauldron.boom && now >= nextAutoSkitAt) {
+      const next = pickNextAutoSkit();
+      startSkit(next, next === "dragon_ride" || next === "sword_duo" ? 250 : 210, {}, false);
+    }
+
+    if (!currentSkit) {
+      // Gentle lively in-place limb movements right around EACH baby's own (homeX, homeY)!
+      [leftA, rightA].forEach((a, idx) => {
+        if (now < a.animLockUntil) return;
+        const cycle = (frame + idx * 95) % 240;
+        if (cycle === 0) {
+          // Tiny local 2-step stroll around OWN homeX (±22px only, never leaves spot!)
+          const tx = Math.max(44, Math.min(W - 44, a.homeX + (Math.random() - 0.5) * 44));
+          a.vx = (tx - a.x) * 0.08;
+          a.flip = a.vx >= 0 ? 1 : -1;
+        } else if (cycle > 85 && cycle < 135) {
+          // Lively standing limb shift (little wave / step in place so hands & feet visibly move!)
+          a.animFrame = (Math.floor(frame / 14) % 2 === 0) ? "walkA" : "walkB";
+        } else if (cycle >= 135 && cycle < 175) {
+          a.animFrame = "sit";
+        } else if (Math.abs(a.vx) <= 0.32) {
+          a.animFrame = "idle";
+        }
+        // Gently return vertically if offset from own homeY
+        if (a.y > a.homeY) a.y = a.homeY;
+      });
+      return;
+    }
+
+    const sk = currentSkit;
+    sk.tick++;
+    const step2 = (Math.floor(sk.tick / 8) % 2 === 0) ? "walkA" : "walkB";
+
+    if (sk.name === "thunder") {
+      const { victim, buddy } = sk.data;
+      if (thunderBolt) {
+        thunderBolt.x = victim.x;
+        thunderBolt.y = victim.y - charBaseH() - 34;
+        thunderBolt.phase = sk.tick;
+      }
+      victim.animFrame = sk.tick < 65 ? step2 : (sk.tick < 110 ? "cheer" : "idle");
+      buddy.animFrame = sk.tick > 65 ? "cheer" : "idle";
+      if (sk.tick === 65) {
+        victim.soot = 0.85; victim.vy = -5.5; victim.sx = 1.25; victim.sy = 0.78;
+        spawnParticles(victim.x, victim.y - charBaseH() * 0.5, "#c084fc", 20, "spark");
+        spawnFloater(victim.x, victim.y - charBaseH() - 18, "⚡ 咔嚓！", "#e879f9", 16);
+        say(victim, "😤 区区天雷，给本座挠痒痒！", 2800, "#c084fc");
+        say(buddy, "🤣 哈哈头发炸成蒲公英啦！", 2600, "#fde047");
+        sfxBoom();
+      }
+      if (sk.tick === 180) victim.soot = 0;
+    } else if (sk.name === "talismans") {
+      leftA.animFrame = (sk.tick % 24 < 12) ? "cheer" : "walkA";
+      rightA.animFrame = (sk.tick % 24 < 12) ? "walkB" : "cheer";
+    } else if (sk.name === "drink_milk") {
+      leftA.animFrame = "sit"; rightA.animFrame = "sit";
+      leftA.rot = Math.sin(sk.tick * 0.2) * 0.12 - 0.1;
+      rightA.rot = -Math.sin(sk.tick * 0.2) * 0.12 + 0.1;
+      if (sk.tick % 36 === 0) {
+        spawnFloater(leftA.x, leftA.y - charBaseH() - 8, "回血 +99", "#4ade80", 11);
+        spawnFloater(rightA.x, rightA.y - charBaseH() - 8, "吨吨~", "#5eead4", 11);
+      }
+    } else if (sk.name === "bossy") {
+      const { boss, sub } = sk.data;
+      boss.animFrame = (sk.tick % 30 < 15) ? "cheer" : "walkA";
+      sub.animFrame = "sit";
+      boss.sx = 1.07 + Math.sin(sk.tick * 0.14) * 0.04;
+      if (sk.tick % 34 === 0) spawnParticles(boss.x, boss.y - charBaseH() * 0.5, "#fde047", 5, "spark");
+    } else if (sk.name === "hotpot") {
+      // Perform right where each baby stands — never pulls them to cauldron!
+      leftA.animFrame = sk.data.caught ? "idle" : ((sk.tick % 24 < 12) ? "sit" : "walkA");
+      rightA.animFrame = sk.data.caught ? "idle" : ((sk.tick % 24 < 12) ? "walkB" : "sit");
+      const distMouse = Math.min(
+        Math.hypot(lastCursorX - leftA.x, lastCursorY - (leftA.y - 30)),
+        Math.hypot(lastCursorX - cauldron.x, lastCursorY - (cauldron.y - 30))
+      );
+      if (!sk.data.caught && distMouse < 105 && sk.tick > 35) {
+        sk.data.caught = true;
+        leftA.vy = -5; rightA.vy = -5;
+        say(leftA, "😳 啊！宗主来了！我俩啥也没干！", 2500, "#fb7185");
+        say(rightA, "😇 我们在认真修炼呢！", 2500, "#5eead4");
+        sfxPop(820, 0.1);
+      } else if (!sk.data.caught && sk.tick % 26 === 0) {
+        spawnFloater(cauldron.x + (Math.random() - 0.5) * 20, cauldron.y - cauldronH() - 8, Math.random() > 0.5 ? "🍢丸子香!" : "🥬涮青菜~", "#fb923c", 11);
+      }
+    } else if (sk.name === "radish") {
+      if (spawnedRadish) {
+        spawnedRadish.vy += 0.45;
+        spawnedRadish.y = Math.min(spawnedRadish.floorY, spawnedRadish.y + spawnedRadish.vy);
+        if (spawnedRadish.y >= spawnedRadish.floorY) spawnedRadish.vy *= -0.35;
+      }
+    } else if (sk.name === "dragon_ride") {
+      // Patrols smoothly around rider's OWN homeX and lands back at rider's OWN homeX/homeY!
+      const { rider, watcher, dir } = sk.data;
+      const span = 140;
+      const t = (sk.tick / sk.duration) * Math.PI * 2;
+      const tx = Math.max(66, Math.min(W - 66, rider.homeX + Math.sin(t) * span * dir));
+      rider.vx = (tx - rider.x) * 0.14;
+      rider.flip = rider.vx >= 0 ? 1 : -1;
+      rider.y = Math.max(95, rider.homeY - Math.sin((sk.tick / sk.duration) * Math.PI) * 58 - Math.sin(t * 2) * 14);
+      rider.animFrame = (sk.tick % 16 < 8) ? "cheer" : "walkA";
+      watcher.flip = rider.x >= watcher.x ? 1 : -1;
+      watcher.animFrame = "cheer";
+      if (sk.tick % 10 === 0) spawnParticles(rider.x - rider.flip * 24, rider.y - 12, "#fde047", 1, "spark");
+    } else if (sk.name === "mirror") {
+      leftA.animFrame = (sk.tick % 28 < 14) ? "walkA" : "walkB";
+      leftA.rot = Math.sin(sk.tick * 0.16) * 0.16;
+      if (sk.tick % 36 === 0) spawnFloater(leftA.x, leftA.y - charBaseH() - 10, "✨真俊~", "#f472b6", 11);
+    } else if (sk.name === "cheer_flag") {
+      rightA.animFrame = (sk.tick % 18 < 9) ? "cheer" : "walkA";
+      leftA.animFrame = step2;
+      if (sk.tick % 24 === 0) {
+        rightA.vy = -4.0;
+        spawnFloater(rightA.x, rightA.y - charBaseH() - 10, "冲鸭!", "#fb7185", 11.5);
+      }
+    } else if (sk.name === "umbrella") {
+      leftA.animFrame = "cheer"; rightA.animFrame = "sit";
+      if (thunderBolt) {
+        thunderBolt.x = leftA.x;
+        thunderBolt.y = leftA.y - charBaseH() - 50;
+        thunderBolt.phase = sk.tick;
+      }
+      if (sk.tick === 75) {
+        spawnParticles(leftA.x, leftA.y - charBaseH() - 16, "#fde047", 16, "spark");
+        spawnFloater(leftA.x, leftA.y - charBaseH() - 30, "🛡️ 挡住天雷!", "#5eead4", 12);
+        sfxPop(880, 0.1);
+      }
+    } else if (sk.name === "sword_duo") {
+      // Each baby rides sword in a clean loop centered on its OWN homeX/homeY!
+      const t = (sk.tick / sk.duration) * Math.PI * 2;
+      const lift = Math.sin((sk.tick / sk.duration) * Math.PI) * 52;
+      const lx = Math.max(60, Math.min(W - 60, leftA.homeX + Math.sin(t) * 95));
+      const rx = Math.max(60, Math.min(W - 60, rightA.homeX - Math.sin(t) * 95));
+      leftA.vx = (lx - leftA.x) * 0.16; leftA.flip = Math.cos(t) >= 0 ? 1 : -1;
+      rightA.vx = (rx - rightA.x) * 0.16; rightA.flip = -Math.cos(t) >= 0 ? 1 : -1;
+      leftA.y = Math.max(95, leftA.homeY - lift - Math.sin(t * 2) * 14);
+      rightA.y = Math.max(95, rightA.homeY - lift - Math.cos(t * 2) * 14);
+      leftA.animFrame = (sk.tick % 18 < 9) ? "cheer" : "walkA";
+      rightA.animFrame = (sk.tick % 18 < 9) ? "walkB" : "cheer";
+      leftA.trail.push([leftA.x, leftA.y - 6]); if (leftA.trail.length > 14) leftA.trail.shift();
+      rightA.trail.push([rightA.x, rightA.y - 6]); if (rightA.trail.length > 14) rightA.trail.shift();
+    } else if (sk.name === "woodfish") {
+      leftA.animFrame = (sk.tick % 28 < 14) ? "sit" : "walkA";
+      if (sk.tick % 28 === 0) {
+        leftA.sy = 0.86; leftA.sx = 1.12;
+        spawnFloater(leftA.x, leftA.y - charBaseH() - 8, Math.random() > 0.45 ? "功德 +1" : "Bug -1", "#fde047", 11.5);
+        sfxWoodfish();
+      }
+    } else if (sk.name === "face_nuzzle") {
+      // Mouse-triggered: meet at the clicked baby's spot, nuzzle, then return home!
+      const ax = sk.data.ax, ay = sk.data.ay;
+      if (sk.tick < sk.duration - 35) {
+        leftA.x += (ax - 24 - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
+        rightA.x += (ax + 24 - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
+        leftA.animFrame = (sk.tick % 24 < 12) ? "cheer" : "walkA";
+        rightA.animFrame = (sk.tick % 24 < 12) ? "walkB" : "cheer";
+        if (sk.tick % 26 === 0) { spawnParticles(ax, ay - charBaseH() * 0.8, "#f472b6", 3, "heart"); }
+      } else {
+        leftA.x += (leftA.homeX - leftA.x) * 0.14; leftA.y += (leftA.homeY - leftA.y) * 0.14; leftA.animFrame = step2;
+        rightA.x += (rightA.homeX - rightA.x) * 0.14; rightA.y += (rightA.homeY - rightA.y) * 0.14; rightA.animFrame = step2;
+      }
+    } else if (sk.name === "pass_pill") {
+      // Toss golden pill directly between wherever leftA and rightA currently stand!
+      leftA.flip = rightA.x >= leftA.x ? 1 : -1;
+      rightA.flip = leftA.x >= rightA.x ? 1 : -1;
+      const phase = (sk.tick % 56) / 56;
+      const toR = Math.floor(sk.tick / 56) % 2 === 0;
+      const sx = toR ? leftA.x : rightA.x, sy = (toR ? leftA.y : rightA.y) - charBaseH() * 0.55;
+      const ex = toR ? rightA.x : leftA.x, ey = (toR ? rightA.y : leftA.y) - charBaseH() * 0.55;
+      duoOrb = { x: sx + (ex - sx) * phase, y: sy + (ey - sy) * phase - Math.sin(phase * Math.PI) * 56 };
+      leftA.animFrame = (toR && phase < 0.35) ? "cheer" : "walkA";
+      rightA.animFrame = (!toR && phase < 0.35) ? "cheer" : "walkB";
+      if (sk.tick % 56 === 2) { (toR ? leftA : rightA).vy = -3.6; sfxPop(760, 0.08); }
+    } else if (sk.name === "stack") {
+      const topA = sk.data.top === "left" ? leftA : rightA;
+      const botA = sk.data.top === "left" ? rightA : leftA;
+      if (sk.tick < 20) {
+        topA.x += (botA.x - topA.x) * 0.18;
+        topA.y = botA.y - Math.sin((sk.tick / 20) * Math.PI) * (charBaseH() * 1.05);
+        topA.animFrame = "cheer";
+      } else if (sk.tick < 175) {
+        topA.x = botA.x;
+        topA.y = botA.y - charBaseH() * 0.72 + Math.sin(sk.tick * 0.18) * 2.2;
+        topA.vy = 0; topA.animFrame = "sit"; botA.animFrame = step2;
+      } else if (sk.tick === 175) {
+        topA.vx = (topA.homeX >= botA.x ? 4.5 : -4.5); topA.vy = -4.5; topA.animFrame = "cheer";
+      }
+    } else if (sk.name === "chase") {
+      const midX = (leftA.homeX + rightA.homeX) * 0.5;
+      const t = (sk.tick / sk.duration) * Math.PI * 2;
+      if (sk.tick < sk.duration - 28) {
+        rightA.x = Math.max(54, Math.min(W - 54, midX + Math.sin(t) * 140));
+        rightA.flip = Math.cos(t) >= 0 ? 1 : -1;
+        leftA.x += (rightA.x - Math.sign(Math.cos(t)) * 48 - leftA.x) * 0.14;
+        leftA.flip = rightA.x >= leftA.x ? 1 : -1;
+        leftA.animFrame = step2; rightA.animFrame = (step2 === "walkA" ? "walkB" : "walkA");
+        if (sk.tick % 16 === 0) { leftA.vy = -3.2; rightA.vy = -3.8; }
+      } else {
+        leftA.x += (leftA.homeX - leftA.x) * 0.16; rightA.x += (rightA.homeX - rightA.x) * 0.16;
+        leftA.animFrame = step2; rightA.animFrame = step2;
+      }
+    } else if (sk.name === "rps") {
+      leftA.flip = rightA.x >= leftA.x ? 1 : -1;
+      rightA.flip = leftA.x >= rightA.x ? 1 : -1;
+      if (sk.tick < 58) { leftA.animFrame = step2; rightA.animFrame = step2; }
+      if (sk.tick === 58) {
+        spawnFloater(leftA.x, leftA.y - charBaseH() - 12, sk.data.g, "#fde047", 18);
+        spawnFloater(rightA.x, rightA.y - charBaseH() - 12, sk.data.b, "#5eead4", 18);
+        const w = sk.data.win === "left" ? leftA : rightA;
+        const l = w === leftA ? rightA : leftA;
+        w.vy = -6; w.animFrame = "cheer"; l.animFrame = "sit";
+        say(w, "耶我赢啦！金丹归我！", 2400, "#fde047");
+        say(l, "哼！坐地上耍赖不算！", 2400, "#fb7185");
+      }
+    } else if (sk.name === "spar") {
+      const ax = sk.data.ax, ay = sk.data.ay;
+      if (sk.tick < sk.duration - 30) {
+        leftA.x += (ax - 34 - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
+        rightA.x += (ax + 34 - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
+        leftA.animFrame = (sk.tick % 20 < 10) ? "cheer" : "walkA";
+        rightA.animFrame = (sk.tick % 20 < 10) ? "walkB" : "cheer";
+        if (sk.tick % 24 === 0) {
+          leftA.vy = -3.6; rightA.vy = -3.6;
+          spawnParticles(ax, ay - charBaseH() * 0.5, "#fde047", 10, "spark");
+          sfxWoodfish();
+        }
+      } else {
+        leftA.x += (leftA.homeX - leftA.x) * 0.15; leftA.y += (leftA.homeY - leftA.y) * 0.15;
+        rightA.x += (rightA.homeX - rightA.x) * 0.15; rightA.y += (rightA.homeY - rightA.y) * 0.15;
+      }
+    } else if (sk.name === "boom") {
+      leftA.animFrame = (sk.tick % 24 < 12) ? "cheer" : "walkA";
+      rightA.animFrame = (sk.tick % 24 < 12) ? "walkB" : "cheer";
+      if (sk.tick % 22 === 0) spawnParticles(cauldron.x, cauldron.y - cauldronH() * 0.5, "rgba(50,46,58,0.65)", 3, "smoke");
+      if (sk.tick === 215) cleanBoomAsh();
+    }
+
+    if (sk.tick >= sk.duration) {
+      clearActorProps();
+      currentSkit = null;
+      leftA.animFrame = "idle"; rightA.animFrame = "idle";
+      leftA.vy = 0.6; rightA.vy = 0.6;
+    }
+  }
+
+  // ==================== 60fps Renderer ====================
+  function drawActor(a) {
+    const im = getCharFrame(a.charKey, a.animFrame, a.outfit);
+    if (!im) return;
+    const h = charBaseH();
+    const aspect = (im.naturalWidth || im.width) / Math.max(1, (im.naturalHeight || im.height));
+    const drawH = a.animFrame === "sit" ? h * 0.90 : h;
+    const w = drawH * aspect;
+
+    if (a.ridingSword && a.trail.length > 2) {
+      ctx.save();
+      for (let i = 1; i < a.trail.length; i++) {
+        const r = i / a.trail.length;
+        ctx.strokeStyle = a === leftA ? "#5eead4" : "#38bdf8";
+        ctx.globalAlpha = r * 0.65;
+        ctx.lineWidth = 2 + r * 4.5; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(a.trail[i - 1][0], a.trail[i - 1][1]); ctx.lineTo(a.trail[i][0], a.trail[i][1]); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const elev = Math.max(0, a.homeY - a.y);
+    const shScale = Math.max(0.32, 1 - elev / 140);
+    ctx.save();
+    ctx.globalAlpha = 0.44 * shScale;
+    ctx.beginPath();
+    ctx.ellipse(a.x, a.homeY + 2, 22 * uiScale * shScale, 5 * uiScale * shScale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#000"; ctx.fill();
+    ctx.restore();
+
+    const breath = Math.sin(frame * 0.1 + (a === leftA ? 0 : 1.7)) * 0.025;
+    const bx = a.sx * (1 + breath), by = a.sy * (1 - breath);
+    const bob = a === grabbedActor ? Math.sin(frame * 0.42) * 3.2
+      : (a.ridingSword || a.ridingDragon) ? Math.sin(frame * 0.14) * 3
+      : (a.animFrame === "walkA" || a.animFrame === "walkB") ? Math.abs(Math.sin(frame * 0.35)) * -3.5
+      : Math.sin(frame * 0.09 + (a === leftA ? 0 : 1.7)) * 1.2;
+
+    ctx.save();
+    ctx.translate(a.x, a.y + bob);
+    ctx.rotate(a.rot + (a === grabbedActor ? Math.sin(frame * 0.35) * 0.14 : 0));
+
+    if (a.ridingSword) {
+      const sw = getProp("ride_sword_3d");
+      if (sw) {
+        ctx.save(); ctx.scale(a.flip, 1);
+        const sww = Math.round(92 * uiScale), swh = Math.round(38 * uiScale);
+        ctx.shadowColor = "#5eead4"; ctx.shadowBlur = 10;
+        ctx.drawImage(sw, -sww / 2, -swh * 0.48, sww, swh);
+        ctx.restore();
+      }
+    } else if (a.ridingDragon) {
+      const dr = getProp("mini_dragon_3d");
+      if (dr) {
+        ctx.save(); ctx.scale(a.flip, 1);
+        const drs = Math.round(74 * uiScale);
+        ctx.shadowColor = "#fde047"; ctx.shadowBlur = 10;
+        ctx.drawImage(dr, -drs * 0.54, -drs * 0.56, drs, drs);
+        ctx.restore();
+      }
+    }
+
+    ctx.save();
+    const mountLift = a.ridingSword ? -8 * uiScale : a.ridingDragon ? -18 * uiScale : 0;
+    ctx.translate(0, mountLift);
+    ctx.scale(a.flip * bx, by);
+    ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 9; ctx.shadowOffsetY = 3;
+    ctx.drawImage(im, -w / 2, -drawH + 4, w, drawH);
+
+    if (a.soot > 0) {
+      ctx.globalAlpha = 0.52 * a.soot;
+      ctx.fillStyle = "#18181b";
+      ctx.beginPath(); ctx.arc(0, -drawH * 0.78, w * 0.36, 0, Math.PI * 2); ctx.fill();
+    }
+
+    if (a.prop === "milk") {
+      const mk = getProp("milk_bottle_3d");
+      if (mk) {
+        ctx.save(); ctx.translate(w * 0.24, -drawH * 0.46); ctx.rotate(-0.55);
+        const ms = 32 * uiScale;
+        ctx.drawImage(mk, -ms * 0.3, -ms * 0.6, ms * 0.65, ms * 1.15);
+        ctx.restore();
+      }
+    } else if (a.prop === "umbrella") {
+      const um = getProp("umbrella_3d");
+      if (um) {
+        const us = 74 * uiScale;
+        ctx.drawImage(um, -us * 0.42, -drawH - us * 0.58, us, us);
+      }
+    } else if (a.prop === "mirror") {
+      ctx.save(); ctx.translate(w * 0.44, -drawH * 0.50); ctx.rotate(Math.sin(frame * 0.2) * 0.25);
+      ctx.fillStyle = "#d97706"; ctx.fillRect(-2, 4, 4, 14 * uiScale);
+      ctx.beginPath(); ctx.arc(0, 0, 11 * uiScale, 0, Math.PI * 2); ctx.fillStyle = "#fbbf24"; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 8 * uiScale, 0, Math.PI * 2); ctx.fillStyle = "#bae6fd"; ctx.fill();
+      ctx.restore();
+    } else if (a.prop === "flag") {
+      ctx.save(); ctx.translate(w * 0.40, -drawH * 0.56); ctx.rotate(Math.sin(frame * 0.34) * 0.48);
+      ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(0, 12 * uiScale); ctx.lineTo(0, -24 * uiScale); ctx.stroke();
+      ctx.fillStyle = "#ef4444"; ctx.beginPath();
+      ctx.moveTo(0, -24 * uiScale); ctx.lineTo(24 * uiScale, -16 * uiScale); ctx.lineTo(0, -8 * uiScale); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  function drawBubble(a) {
+    if (!a.bubble || performance.now() > a.bubbleEnd) return;
+    ctx.save();
+    ctx.font = '700 11px "PingFang SC", sans-serif';
+    const tw = ctx.measureText(a.bubble).width + 18;
+    const bx = Math.max(8, Math.min(W - tw - 8, a.x - tw / 2));
+    const by = Math.max(10, a.y - charBaseH() - 32);
+    ctx.fillStyle = "rgba(13, 19, 30, 0.93)";
+    ctx.beginPath(); ctx.roundRect(bx, by, tw, 23, 9); ctx.fill();
+    ctx.strokeStyle = a.bubbleCol || "#f59e0b"; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = "#fef3c7"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(a.bubble, bx + tw / 2, by + 12);
+    ctx.restore();
+  }
+
+  function drawMiniTaskCauldrons() {
+    if (activeTasks.length === 0) return;
+    const cImg = getProp("cauldron_3d");
+    if (!cImg) return;
+    const sz = miniCauldronS();
+
+    activeTasks.forEach((t, idx) => {
+      const target = floatingMiniPos(idx, activeTasks.length);
+      t.x += (target.x - t.x) * 0.18;
+      t.y += (target.y - t.y) * 0.18;
+      const bob = Math.sin(frame * 0.14 + idx * 1.5) * 2.5;
+      const x = t.x, y = t.y + bob;
+
+      // Soft warm ember glow only (no dashed circle ring, no English text box!)
+      const g = ctx.createRadialGradient(x, y, 2, x, y, sz * 0.85);
+      g.addColorStop(0, "rgba(251, 146, 60, 0.58)"); g.addColorStop(1, "rgba(251, 146, 60, 0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, sz * 0.85, 0, Math.PI * 2); ctx.fill();
+
+      ctx.save(); ctx.shadowColor = "rgba(251,191,36,0.72)"; ctx.shadowBlur = 6;
+      ctx.drawImage(cImg, x - sz / 2, y - sz / 2, sz, sz * 1.03);
+      ctx.restore();
+
+      if (frame % 26 === (idx * 7) % 26) {
+        spawnParticles(x, y - sz * 0.45, "#fbbf24", 1, "spark");
+      }
+    });
+  }
+
+  function draw() {
+    frame++;
+    ctx.clearRect(0, 0, W, H);
+
+    stepSkit();
+    updatePhysics(leftA);
+    updatePhysics(rightA);
+
+    // 1. Overhead mini task cauldrons
+    drawMiniTaskCauldrons();
+
+    // 2. Main 3D Cauldron (100% pure clean bronze — ZERO text stamped on cauldron!)
+    if (cauldron.glow > 0.25 && !isWorking) cauldron.glow *= 0.985;
+    cauldron.scaleY += (1 - cauldron.scaleY) * 0.16;
+    const cw = cauldronW(), ch = cauldronH();
+
+    if (cauldron.shockRing > 0) {
+      cauldron.shockRing -= 0.035;
+      ctx.save(); ctx.globalAlpha = Math.max(0, cauldron.shockRing);
+      ctx.strokeStyle = "#fde047"; ctx.lineWidth = 3 * cauldron.shockRing;
+      ctx.beginPath(); ctx.arc(cauldron.x, cauldron.y - ch * 0.48, 18 + (1 - cauldron.shockRing) * 60, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+
+    const cImg = getProp(cauldron.boom ? "cauldron_boom_3d" : "cauldron_3d");
+    if (cImg) {
+      const auraCol = cauldron.boom ? "#fb7185" : "#facc15";
+      const rad = cw * 0.45 + cauldron.glow * 18 + Math.sin(frame * 0.13) * 3;
+      const g = ctx.createRadialGradient(cauldron.x, cauldron.y - ch * 0.48, 4, cauldron.x, cauldron.y - ch * 0.48, rad);
+      g.addColorStop(0, auraCol); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.save(); ctx.globalAlpha = 0.26 + cauldron.glow * 0.24; ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cauldron.x, cauldron.y - ch * 0.48, rad, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(cauldron.x, cauldron.y + 2, cw * 0.36, 5.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,0,0,0.46)"; ctx.fill();
+      ctx.translate(cauldron.x, cauldron.y);
+      ctx.scale(2 - cauldron.scaleY, cauldron.scaleY);
+      ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+      ctx.drawImage(cImg, -cw / 2, -ch + 4, cw, ch);
+      ctx.restore();
+    }
+
+    // 3. Giant 3D Radish
+    if (spawnedRadish) {
+      const rd = getProp("radish_3d");
+      if (rd) {
+        const rs = 44 * uiScale;
+        ctx.drawImage(rd, spawnedRadish.x - rs * 0.35, spawnedRadish.y - rs, rs * 0.72, rs * 1.15);
+      }
+    }
+
+    // 4. Dual 3D Articulated Characters
+    drawActor(leftA);
+    drawActor(rightA);
+
+    // 5. Thundercloud + Lightning
+    if (thunderBolt) {
+      const tx = thunderBolt.x, ty = thunderBolt.y;
+      ctx.save();
+      ctx.fillStyle = "#3b2c59"; ctx.shadowColor = "#a855f7"; ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(tx - 14, ty, 12, 0, Math.PI * 2);
+      ctx.arc(tx, ty - 6, 15, 0, Math.PI * 2);
+      ctx.arc(tx + 14, ty, 12, 0, Math.PI * 2);
+      ctx.fill();
+      if ((thunderBolt.phase >= 58 && thunderBolt.phase <= 74) || (thunderBolt.blocked && thunderBolt.phase >= 68 && thunderBolt.phase <= 84)) {
+        const endY = thunderBolt.blocked ? ty + 38 : thunderBolt.target.y - charBaseH() * 0.55;
+        ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 3.2; ctx.shadowColor = "#c084fc"; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.moveTo(tx, ty + 6); ctx.lineTo(tx - 7, (ty + endY) * 0.5); ctx.lineTo(tx + 6, (ty + endY) * 0.52); ctx.lineTo(tx, endY); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Flying Decorative Yellow Talismans (no text stamped on cauldron — dissolve in golden sparks on hit!)
+    for (let i = flyingTalismans.length - 1; i >= 0; i--) {
+      const ft = flyingTalismans[i];
+      ft.t += 0.055;
+      const u = Math.min(1, ft.t);
+      const px = ft.sx + (ft.tx - ft.sx) * u;
+      const py = ft.sy + (ft.ty - ft.sy) * u - Math.sin(u * Math.PI) * 32;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(u * 6.28);
+      ctx.fillStyle = "#fde047"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1;
+      ctx.fillRect(-4.5, -7.5, 9, 15); ctx.strokeRect(-4.5, -7.5, 9, 15);
+      // Decorative red squiggle (no characters!)
+      ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(0, -4.5); ctx.lineTo(-2, -1); ctx.lineTo(2, 1.5); ctx.lineTo(0, 4.5); ctx.stroke();
+      ctx.restore();
+      if (ft.t >= 1) {
+        flyingTalismans.splice(i, 1);
+        cauldron.glow = 1.25; cauldron.scaleY = 0.86;
+        spawnParticles(ft.tx, ft.ty, "#fde047", 10, "spark");
+      }
+    }
+
+    // 7. Pass-the-Pill Orb + Flying Golden Task Pills
+    if (duoOrb) {
+      const g = ctx.createRadialGradient(duoOrb.x, duoOrb.y, 2, duoOrb.x, duoOrb.y, 14);
+      g.addColorStop(0, "#fff"); g.addColorStop(0.45, "#fde047"); g.addColorStop(1, "rgba(245,158,11,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(duoOrb.x, duoOrb.y, 14, 0, Math.PI * 2); ctx.fill();
+    }
+    for (let i = flyingPills.length - 1; i >= 0; i--) {
+      const fp = flyingPills[i];
+      fp.t += fp.speed;
+      const u = Math.min(1, fp.t), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2, inv = 1 - e;
+      const px = inv * inv * fp.sx + 2 * inv * e * fp.cpx + e * e * fp.tx;
+      const py = inv * inv * fp.sy + 2 * inv * e * fp.cpy + e * e * fp.ty;
+      fp.trail.push([px, py]);
+      const maxTrail = fp.dist > 280 ? 34 : 22;
+      if (fp.trail.length > maxTrail) fp.trail.shift();
+      for (let j = 1; j < fp.trail.length; j++) {
+        const r = j / fp.trail.length;
+        ctx.strokeStyle = fp.isBoom ? "#fb7185" : "#fde047"; ctx.globalAlpha = r * 0.9;
+        ctx.lineWidth = 1.8 + r * 6.0; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(fp.trail[j - 1][0], fp.trail[j - 1][1]); ctx.lineTo(fp.trail[j][0], fp.trail[j][1]); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const g = ctx.createRadialGradient(px, py, 2, px, py, 21);
+      g.addColorStop(0, "#fff"); g.addColorStop(0.42, fp.isBoom ? "#fb7185" : "#fde047"); g.addColorStop(1, "rgba(245,158,11,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, 21, 0, Math.PI * 2); ctx.fill();
+      if (frame % 2 === 0) spawnParticles(px, py, fp.isBoom ? "#fb7185" : "#fde047", 1, fp.isBoom ? "smoke" : "spark");
+      if (fp.t >= 1) { flyingPills.splice(i, 1); onPillLanded(fp); }
+    }
+
+    // 8. Particles, Floaters, Bubbles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy;
+      if (p.kind !== "smoke") p.vy += 0.08;
+      p.life -= p.kind === "smoke" ? 0.018 : 0.025;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = Math.max(0, p.life);
+      if (p.kind === "heart") { ctx.font = "13px sans-serif"; ctx.fillText("💗", p.x, p.y); }
+      else { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fillStyle = p.col; ctx.fill(); }
+      ctx.restore();
+    }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i];
+      f.y -= 1.0; f.life -= 0.016;
+      if (f.life <= 0) { floaters.splice(i, 1); continue; }
+      ctx.save(); ctx.globalAlpha = Math.min(1, f.life);
+      ctx.font = `900 ${f.size}px "PingFang SC", sans-serif`; ctx.textAlign = "center";
+      ctx.strokeStyle = "#090d16"; ctx.lineWidth = 3.5; ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); ctx.restore();
+    }
+    drawBubble(leftA);
+    drawBubble(rightA);
+
+    // 9. Exact pixel hitboxes for 99% full-screen click-through!
+    const now = performance.now();
+    if (now - lastHitReport > 160) {
+      lastHitReport = now;
+      const chH = charBaseH(), cW = cauldronW(), cH = cauldronH(), mS = miniCauldronS();
+      const rects = [
+        { x: leftA.x - chH * 0.48, y: leftA.y - chH - 8, w: chH * 0.96, h: chH + 14 },
+        { x: rightA.x - chH * 0.48, y: rightA.y - chH - 8, w: chH * 0.96, h: chH + 14 },
+        { x: cauldron.x - cW * 0.56, y: cauldron.y - cH - 6, w: cW * 1.12, h: cH + 12 },
+      ];
+      activeTasks.forEach(t => rects.push({ x: t.x - mS * 0.7, y: t.y - mS * 0.7, w: mS * 1.4, h: mS * 1.4 }));
+      postHost({ cmd: "hitBoxes", rects });
+    }
+    requestAnimationFrame(draw);
+  }
+
+  // ==================== Completely Decoupled Full-Screen Dragging (All 4 Objects!) ====================
+  let downX = 0, downY = 0, moved = 0, downTarget = null, dragStartCX = 0, dragStartCY = 0;
+  let isDraggingMini = false, dragStartMX = 0, dragStartMY = 0;
+
+  function hitActor(a, x, y) {
+    const h = charBaseH();
+    return Math.abs(x - a.x) < h * 0.46 && y >= a.y - h - 6 && y <= a.y + 8;
+  }
+  function hitCauldron(x, y) {
+    return Math.abs(x - cauldron.x) < cauldronW() * 0.54 && y >= cauldron.y - cauldronH() - 4 && y <= cauldron.y + 8;
+  }
+  function hitMini(x, y) {
+    const r = Math.max(18, miniCauldronS() * 0.75);
+    return activeTasks.find(t => Math.hypot(x - t.x, y - t.y) < r) || null;
+  }
+
+  cv.addEventListener("mousedown", (e) => {
+    if (e.button === 2) return;
+    downX = e.clientX; downY = e.clientY; moved = 0;
+    if (hitMini(downX, downY)) {
+      downTarget = "mini";
+      dragStartMX = miniAnchor.x; dragStartMY = miniAnchor.y;
+      return;
+    }
+    if (hitActor(leftA, downX, downY)) { downTarget = leftA; return; }
+    if (hitActor(rightA, downX, downY)) { downTarget = rightA; return; }
+    if (hitCauldron(downX, downY)) {
+      downTarget = "cauldron";
+      dragStartCX = cauldron.x; dragStartCY = cauldron.y;
+      return;
+    }
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    lastCursorX = e.clientX; lastCursorY = e.clientY;
+    const mt = hitMini(e.clientX, e.clientY);
+    hoveredMiniTask = mt ? mt.id : null;
+
+    if (!downTarget) return;
+    const dx = e.clientX - downX, dy = e.clientY - downY;
+    moved = Math.hypot(dx, dy);
+
+    // Drag mini cauldron -> freely move ANYWHERE across the entire Mac screen!
+    if (downTarget === "mini" && moved > 4) {
+      isDraggingMini = true;
+      miniAnchor.x = Math.max(24, Math.min(W - 24, dragStartMX + dx));
+      miniAnchor.y = Math.max(28, Math.min(H - 28, dragStartMY + dy));
+      activeTasks.forEach((t, i) => {
+        const p = floatingMiniPos(i, activeTasks.length);
+        t.x = p.x; t.y = p.y;
+      });
+      return;
+    }
+
+    // Drag cauldron -> ONLY moves the cauldron (NEVER pulls leftA or rightA!)
+    if (downTarget === "cauldron" && moved > 5) {
+      isDraggingCauldron = true;
+      cauldron.x = Math.max(40, Math.min(W - 40, dragStartCX + dx));
+      cauldron.y = Math.max(76, Math.min(H - 14, dragStartCY + dy));
+      return;
+    }
+
+    // Drag either character -> ONLY moves that character, freely across the ENTIRE screen!
+    if ((downTarget === leftA || downTarget === rightA) && moved > 6) {
+      if (!grabbedActor) {
+        clearActorProps(); currentSkit = null;
+        const other = downTarget === leftA ? rightA : leftA;
+        say(downTarget, "哎呀！我要搬新家咯~", 2000, "#f59e0b");
+        say(other, "哈哈被单独拎走啦！", 2000, "#38bdf8");
+      }
+      grabbedActor = downTarget;
+      grabbedActor.x = Math.max(36, Math.min(W - 36, e.clientX));
+      grabbedActor.y = Math.max(70, Math.min(H - 14, e.clientY + charBaseH() * 0.36));
+      grabbedActor.homeX = grabbedActor.x;
+      grabbedActor.homeY = grabbedActor.y;
+      grabbedActor.vy = 0;
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (isDraggingMini) {
+      isDraggingMini = false; downTarget = null;
+      saveAllPositions();
+      spawnParticles(miniAnchor.x, miniAnchor.y, "#fde047", 10, "spark");
+      sfxPop(680, 0.08);
+      return;
+    }
+    if (isDraggingCauldron) {
+      isDraggingCauldron = false; downTarget = null;
+      saveAllPositions();
+      return;
+    }
+    if (grabbedActor) {
+      const a = grabbedActor, other = a === leftA ? rightA : leftA;
+      grabbedActor = null;
+      const dx = Math.abs(a.x - other.x), dy = other.y - a.y;
+      if (dx < 46 && dy > 16 && dy < charBaseH() * 1.35) {
+        a.homeX = other.homeX + (a === leftA ? -54 : 54);
+        a.homeY = other.homeY;
+        startSkit("stack", 200, { top: a === leftA ? "left" : "right" }, true);
+      } else if (dx < 82 && Math.abs(a.y - other.y) < 42) {
+        a.homeX = a.x; a.homeY = a.y;
+        startSkit(Math.random() > 0.45 ? "face_nuzzle" : "pass_pill", 200, { anchor: other }, true);
+      } else {
+        // Stay hovered/anchored PERMANENTLY right where user dropped it!
+        a.homeX = a.x; a.homeY = a.y;
+        a.sx = 1.24; a.sy = 0.76; a.animFrame = "sit";
+        a.animLockUntil = performance.now() + 900;
+        say(a, "啪叽！以后我就蹲这儿啦~", 1800, "#5eead4");
+        sfxPop(300, 0.08);
+      }
+      saveAllPositions();
+      downTarget = null;
+      return;
+    }
+
+    if (downTarget && moved < 7) {
+      if (downTarget === "cauldron") {
+        cauldron.scaleY = 0.78; cauldron.glow = 1.35;
+        spawnParticles(cauldron.x, cauldron.y - cauldronH() * 0.5, "#fde047", 16, "spark");
+        sfxPop(520, 0.1);
+      } else {
+        const a = downTarget, other = a === leftA ? rightA : leftA;
+        const now = performance.now();
+        if (a.ridingSword || a.ridingDragon) {
+          a.spinBoost = 18;
+          spawnParticles(a.x, a.y - charBaseH() * 0.5, "#5eead4", 14, "spark");
+          say(a, "🌀 空中 360° 翻跟头！", 2000, "#5eead4");
+          sfxPop(980, 0.12);
+        } else if (a.soot > 0 || cauldron.boom) {
+          cleanBoomAsh();
+        } else if (lastClickInfo.id === a.id && (now - lastClickInfo.time) < 360) {
+          lastClickInfo = { id: null, time: 0 };
+          const duoPool = ["face_nuzzle", "pass_pill", "rps", "sword_duo", "spar"];
+          startSkit(duoPool[duoSkitIdx++ % duoPool.length], 210, { anchor: a }, true);
+        } else if (lastClickInfo.id && lastClickInfo.id !== a.id && (now - lastClickInfo.time) < 2500) {
+          lastClickInfo = { id: null, time: 0 };
+          startSkit(Math.random() > 0.5 ? "pass_pill" : "chase", 210, { anchor: a }, true);
+        } else {
+          lastClickInfo = { id: a.id, time: now };
+          if (now > a.pokeResetAt) a.pokeCount = 0;
+          a.pokeCount++; a.pokeResetAt = now + 2200;
+          if (a.pokeCount >= 3) {
+            a.pokeCount = 0; a.sx = 1.24; a.sy = 1.2; a.vy = -5.0;
+            a.animFrame = "cheer"; a.animLockUntil = now + 1800;
+            say(a, "😤 别戳啦！再戳要蹬腿抗议咯！", 2400, "#fb7185");
+            spawnParticles(a.x, a.y - charBaseH() * 0.7, "#fb7185", 10, "spark");
+            sfxPop(300, 0.12);
+          } else {
+            a.vy = -4.2; a.animFrame = "cheer"; a.animLockUntil = now + 1400;
+            a.flip = other.x >= a.x ? 1 : -1;
+            say(a, "嘿嘿~摸头加满欧气✨", 2200, "#f472b6");
+            spawnParticles(a.x, a.y - charBaseH() * 0.65, "#f472b6", 6, "heart");
+            sfxPop(720, 0.1);
+            if (!currentSkit) {
+              other.flip = a.x >= other.x ? 1 : -1; other.vy = -3.0;
+              other.animFrame = "walkA"; other.animLockUntil = now + 1400;
+              setTimeout(() => { if (!currentSkit) say(other, "哼！偏心！我也要摸头！", 2200, "#38bdf8"); }, 280);
+            }
+          }
+        }
+      }
+    }
+    downTarget = null;
+  });
+
+  window.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    postHost({ cmd: "contextMenu" });
+  });
+
+  // ==================== Public Hooks Called by Swift ====================
+  window.PetEngine = {
+    initState({ w, h, cx, cy, lx, ly, rx, ry, mx, my, leftChar, rightChar, leftOutfit, rightOutfit, scaleMode }) {
+      setScaleMode(scaleMode || "small");
+      resizeCanvas(w, h);
+      cauldron.x = Math.max(44, Math.min(W - 44, Number(cx || W - 230)));
+      cauldron.y = Math.max(80, Math.min(H - 16, Number(cy || H - 132)));
+      miniAnchor.x = Math.max(24, Math.min(W - 24, Number(mx ?? 279)));
+      miniAnchor.y = Math.max(28, Math.min(H - 28, Number(my ?? 360)));
+      leftA.charKey = leftChar || "c1_motong"; leftA.outfit = Number(leftOutfit || 0);
+      rightA.charKey = rightChar || "c2_maorong"; rightA.outfit = Number(rightOutfit || 0);
+      leftA.x = leftA.homeX = Math.max(40, Math.min(W - 40, Number(lx ?? cauldron.x - 64)));
+      leftA.y = leftA.homeY = Math.max(70, Math.min(H - 16, Number(ly ?? cauldron.y)));
+      rightA.x = rightA.homeX = Math.max(40, Math.min(W - 40, Number(rx ?? cauldron.x + 64)));
+      rightA.y = rightA.homeY = Math.max(70, Math.min(H - 16, Number(ry ?? cauldron.y)));
+      say(leftA, `🍼 大丹炉、小丹炉、双娃全部都能单独满屏拖~`, 3500, "#f59e0b");
+    },
+    onResize({ w, h }) { resizeCanvas(w, h); },
+    resetPos({ cx, cy, lx, ly, rx, ry, mx, my }) {
+      cauldron.x = Number(cx); cauldron.y = Number(cy);
+      miniAnchor.x = Number(mx ?? 279); miniAnchor.y = Number(my ?? 360);
+      leftA.x = leftA.homeX = Number(lx); leftA.y = leftA.homeY = Number(ly);
+      rightA.x = rightA.homeX = Number(rx); rightA.y = rightA.homeY = Number(ry);
+    },
+    setActors({ leftChar, rightChar, leftOutfit, rightOutfit }) {
+      leftA.charKey = leftChar; leftA.outfit = Number(leftOutfit || 0);
+      rightA.charKey = rightChar; rightA.outfit = Number(rightOutfit || 0);
+      leftA.vy = -5.5; rightA.vy = -5.5;
+      leftA.animFrame = "cheer"; rightA.animFrame = "cheer";
+      leftA.animLockUntil = performance.now() + 1400;
+      rightA.animLockUntil = performance.now() + 1400;
+      spawnParticles(leftA.x, leftA.y - charBaseH() * 0.5, "#fde047", 14, "spark");
+      spawnParticles(rightA.x, rightA.y - charBaseH() * 0.5, "#5eead4", 14, "spark");
+      say(leftA, `✨ ${CHAR_NAMES[leftChar]}（第${leftA.outfit + 1}套）报道！`, 2400, "#f59e0b");
+      say(rightA, `✨ ${CHAR_NAMES[rightChar]}（第${rightA.outfit + 1}套）来了！`, 2400, "#38bdf8");
+      sfxPill();
+    },
+    setScale({ mode }) { setScaleMode(mode); },
+    onTasks({ tasks }) { updateTaskSlots(tasks); },
+    onAgyEvent(ev) {
+      if (!ev || !ev.type) return;
+      if (ev.type === "decree") startSkit("sword_duo", 180, {}, false);
+      else if (ev.type === "tool") {
+        isWorking = true;
+        if (ev.kind === "woodfish") startSkit("woodfish", 180, {}, false);
+        else if (ev.kind === "read") startSkit("dragon_ride", 200, {}, false);
+      } else if (ev.type === "pill") launchPillFromMini(ev.convId || "", false);
+      else if (ev.type === "boom") launchPillFromMini(ev.convId || "", true);
+    },
+    demoFlyingPill() { demoFlyingPill(); },
+    pinMiniForPlacement() { pinMiniForPlacement(); },
+    playSkit({ skit }) { startSkit(skit, skit === "dragon_ride" || skit === "sword_duo" ? 250 : 210, {}, false); },
+    setSound({ on }) { soundOn = !!on; if (soundOn) sfxPop(780, 0.1); },
+  };
+
+  resizeCanvas(window.innerWidth, window.innerHeight);
+  postHost({ cmd: "ready" });
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

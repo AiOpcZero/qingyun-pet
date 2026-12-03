@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "青云宗 AI 修仙桌宠 · 全网页模型联动插件",
+  "version": "1.0.0",
+  "description": "自动联动 DeepSeek、豆包、Kimi、通义千问、智谱清言、元宝、文心、ChatGPT、Claude、Gemini 等所有网页 AI 大模型，生成时亮小丹炉，完成时飞金丹入炉！",
+  "host_permissions": [
+    "http://127.0.0.1:27182/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "青云宗 AI 修仙桌宠"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chat.deepseek.com/*",
+        "https://www.doubao.com/*",
+        "https://kimi.moonshot.cn/*",
+        "https://www.kimi.com/*",
+        "https://kimi.ai/*",
+        "https://tongyi.aliyun.com/*",
+        "https://qianwen.aliyun.com/*",
+        "https://chat.qwen.ai/*",
+        "https://chatglm.cn/*",
+        "https://yuanbao.tencent.com/*",
+        "https://yiyan.baidu.com/*",
+        "https://hailuoai.com/*",
+        "https://chat.minimaxi.com/*",
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*",
+        "https://grok.com/*",
+        "https://www.perplexity.ai/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
