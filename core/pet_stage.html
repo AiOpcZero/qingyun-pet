@@ -655,6 +655,46 @@
   }
 
   // ==================== Physics + Real Limb-Stepping Animation Engine ====================
+  function minActorSeparation() {
+    return Math.round(charBaseH() * 0.64);
+  }
+
+  // Real solid-body collision: characters NEVER overlap when on the same vertical band!
+  function resolveActorCollision() {
+    if (grabbedActor) return;
+    if (leftA.ridingSword || rightA.ridingSword || leftA.ridingDragon || rightA.ridingDragon) return;
+    if (currentSkit && (currentSkit.name === "stack" || currentSkit.name === "umbrella")) return;
+
+    const dy = Math.abs(leftA.y - rightA.y);
+    if (dy > charBaseH() * 0.65) return;
+
+    const minDist = minActorSeparation();
+    let dx = rightA.x - leftA.x;
+    const absDx = Math.abs(dx);
+    if (absDx >= minDist) return;
+
+    const dir = absDx < 0.5 ? 1 : Math.sign(dx);
+    const push = (minDist - absDx) * 0.5 + 1.0;
+
+    leftA.x = Math.max(40, Math.min(W - 40, leftA.x - dir * push));
+    rightA.x = Math.max(40, Math.min(W - 40, rightA.x + dir * push));
+    // Handle wall edge if one hit screen border
+    if (Math.abs(rightA.x - leftA.x) < minDist) {
+      if (leftA.x <= 42) rightA.x = Math.min(W - 40, leftA.x + minDist);
+      else if (rightA.x >= W - 42) leftA.x = Math.max(40, rightA.x - minDist);
+    }
+
+    // Physical bounce-back when roaming freely!
+    if (!currentSkit) {
+      leftA.vx = -dir * Math.max(1.8, Math.abs(leftA.vx));
+      rightA.vx = dir * Math.max(1.8, Math.abs(rightA.vx));
+      leftA.sx = 0.88; leftA.sy = 1.12;
+      rightA.sx = 0.88; rightA.sy = 1.12;
+      if (roamTargets.left) roamTargets.left.tx = Math.max(64, Math.min(W - 64, leftA.x - dir * (110 + Math.random() * 140)));
+      if (roamTargets.right) roamTargets.right.tx = Math.max(64, Math.min(W - 64, rightA.x + dir * (110 + Math.random() * 140)));
+    }
+  }
+
   function updatePhysics(a) {
     if (a === grabbedActor) return;
     const isFlying = a.ridingSword || a.ridingDragon;
@@ -788,8 +828,8 @@
       });
 
       // 3. Spontaneous Roaming Encounter when the two strolling babies bump into each other!
-      if (roamMode && !cauldron.boom && (now - lastEncounterAt) > 26000) {
-        if (Math.abs(leftA.x - rightA.x) < 56 && Math.abs(leftA.y - rightA.y) < 48) {
+      if (roamMode && !cauldron.boom && (now - lastEncounterAt) > 22000) {
+        if (Math.abs(leftA.x - rightA.x) < minActorSeparation() + 8 && Math.abs(leftA.y - rightA.y) < charBaseH() * 0.6) {
           lastEncounterAt = now;
           const roll = Math.random();
           if (roll < 0.38) {
@@ -935,14 +975,15 @@
       // Mouse-triggered: meet at the clicked baby's spot, nuzzle, then return home!
       const ax = sk.data.ax, ay = sk.data.ay;
       if (sk.tick < sk.duration - 35) {
-        leftA.x += (ax - 24 - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
-        rightA.x += (ax + 24 - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
+        const halfGap = Math.round(minActorSeparation() * 0.54);
+        leftA.x += (ax - halfGap - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
+        rightA.x += (ax + halfGap - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
         leftA.animFrame = (sk.tick % 24 < 12) ? "cheer" : "walkA";
         rightA.animFrame = (sk.tick % 24 < 12) ? "walkB" : "cheer";
         if (sk.tick % 26 === 0) { spawnParticles(ax, ay - charBaseH() * 0.8, "#f472b6", 3, "heart"); }
       } else {
-        leftA.x += (leftA.homeX - leftA.x) * 0.14; leftA.y += (leftA.homeY - leftA.y) * 0.14; leftA.animFrame = step2;
-        rightA.x += (rightA.homeX - rightA.x) * 0.14; rightA.y += (rightA.homeY - rightA.y) * 0.14; rightA.animFrame = step2;
+        leftA.x += (leftA.homeX - leftA.x) * 0.14; leftA.y += (leftA.homeY - leftA.y) * 0.14; leftA.animFrame = sideStep;
+        rightA.x += (rightA.homeX - rightA.x) * 0.14; rightA.y += (rightA.homeY - rightA.y) * 0.14; rightA.animFrame = sideStep;
       }
     } else if (sk.name === "pass_pill") {
       // Toss golden pill directly between wherever leftA and rightA currently stand!
@@ -999,9 +1040,10 @@
       }
     } else if (sk.name === "spar") {
       const ax = sk.data.ax, ay = sk.data.ay;
+      const halfGap = Math.round(minActorSeparation() * 0.56);
       if (sk.tick < sk.duration - 30) {
-        leftA.x += (ax - 34 - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
-        rightA.x += (ax + 34 - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
+        leftA.x += (ax - halfGap - leftA.x) * 0.12; leftA.y += (ay - leftA.y) * 0.12; leftA.flip = 1;
+        rightA.x += (ax + halfGap - rightA.x) * 0.12; rightA.y += (ay - rightA.y) * 0.12; rightA.flip = -1;
         leftA.animFrame = (sk.tick % 20 < 10) ? "cheer" : "walkA";
         rightA.animFrame = (sk.tick % 20 < 10) ? "walkB" : "cheer";
         if (sk.tick % 24 === 0) {
@@ -1044,7 +1086,7 @@
       leftA.vx = dir * 1.85; leftA.flip = dir; leftA.animFrame = sideStep; leftA.homeX = leftA.x;
       if (leftA.x < 75) sk.data.dir = 1;
       if (leftA.x > W - 75) sk.data.dir = -1;
-      const followX = leftA.x - dir * Math.round(64 * uiScale);
+      const followX = leftA.x - dir * Math.max(Math.round(68 * uiScale), minActorSeparation() + 6);
       rightA.x += (followX - rightA.x) * 0.14;
       rightA.y += (leftA.y - rightA.y) * 0.08;
       rightA.flip = dir; rightA.animFrame = (sideStep === "sideA" ? "sideB" : "sideA"); rightA.homeX = rightA.x;
@@ -1284,6 +1326,7 @@
     stepSkit();
     updatePhysics(leftA);
     updatePhysics(rightA);
+    resolveActorCollision();
 
     // 1. Overhead mini task cauldrons
     drawMiniTaskCauldrons();
