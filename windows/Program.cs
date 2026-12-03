@@ -30,7 +30,7 @@ internal sealed class PetConfig
     public string RightChar { get; set; } = "c2_maorong";
     public int LeftOutfit { get; set; } = 0;
     public int RightOutfit { get; set; } = 0;
-    public string ScaleMode { get; set; } = "small";
+    public string ScaleMode { get; set; } = "large";
 }
 
 internal sealed class UniversalWinMonitor : IDisposable
@@ -658,12 +658,20 @@ internal sealed class PetOverlayForm : Form
         _menu.Items.Add(roSub);
 
         var scSub = new ToolStripMenuItem("📏 调整萌娃与丹炉大小");
-        scSub.DropDownItems.Add("🤏 精致小巧（默认）", null, (_, _) => { _cfg.ScaleMode = "small"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "small" }); });
+        scSub.DropDownItems.Add("🖐 大号清晰（默认）", null, (_, _) => { _cfg.ScaleMode = "large"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "large" }); });
         scSub.DropDownItems.Add("👌 标准体型", null, (_, _) => { _cfg.ScaleMode = "medium"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "medium" }); });
-        scSub.DropDownItems.Add("🖐 放大展示", null, (_, _) => { _cfg.ScaleMode = "large"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "large" }); });
+        scSub.DropDownItems.Add("🤏 精致小巧", null, (_, _) => { _cfg.ScaleMode = "small"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "small" }); });
         _menu.Items.Add(scSub);
 
         _menu.Items.Add(new ToolStripSeparator());
+        var roamItem = new ToolStripMenuItem("🚶 全屏自由溜达巡山") { CheckOnClick = true, Checked = true };
+        roamItem.Click += (_, _) => InvokeJs("window.PetEngine && window.PetEngine.setRoam", new { on = roamItem.Checked });
+        _menu.Items.Add(roamItem);
+
+        var chaseItem = new ToolStripMenuItem("🖱️ 开启追鼠标急刹车") { CheckOnClick = true, Checked = false };
+        chaseItem.Click += (_, _) => InvokeJs("window.PetEngine && window.PetEngine.setChaseCursor", new { on = chaseItem.Checked });
+        _menu.Items.Add(chaseItem);
+
         var lockItem = new ToolStripMenuItem("锁定防误触（100% 鼠标穿透）") { CheckOnClick = true };
         lockItem.Click += (_, _) => { _locked = lockItem.Checked; if (_locked) SetClickThrough(true); };
         _menu.Items.Add(lockItem);

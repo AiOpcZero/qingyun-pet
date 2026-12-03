@@ -559,8 +559,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private let httpBridge = LocalHttpBridge()
     private var isHiddenAll = false
     private var isClickThroughLocked = false
+    private var roamOn = true
+    private var chaseCursorOn = false
     private var soundOn = false
-    private var scaleMode = "small"
+    private var scaleMode = "large"
 
     private var leftChar = "c1_motong"
     private var rightChar = "c2_maorong"
@@ -578,6 +580,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var leftOutfitItems: [Int: NSMenuItem] = [:]
     private var rightOutfitItems: [Int: NSMenuItem] = [:]
     private var scaleItems: [String: NSMenuItem] = [:]
+    private var miRoam: NSMenuItem!
+    private var miChase: NSMenuItem!
     private var miLock: NSMenuItem!
     private var miSound: NSMenuItem!
     private var miHide: NSMenuItem!
@@ -598,7 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         rightChar = UserDefaults.standard.string(forKey: "v4_rightChar") ?? "c2_maorong"
         leftOutfit = UserDefaults.standard.integer(forKey: "v4_leftOutfit")
         rightOutfit = UserDefaults.standard.integer(forKey: "v4_rightOutfit")
-        scaleMode = UserDefaults.standard.string(forKey: "v4_scaleMode") ?? "small"
+        scaleMode = UserDefaults.standard.string(forKey: "v5_scaleMode") ?? "large"
 
         setupFullScreenWindow()
         setupStatusBar()
@@ -709,7 +713,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         roParent.submenu = roMenu; menu.addItem(roParent)
 
         let scMenu = NSMenu()
-        for (k, lbl) in [("small", "🤏 精致小巧（默认）"), ("medium", "👌 标准体型"), ("large", "🖐 放大展示（拍视频用）")] {
+        for (k, lbl) in [("large", "🖐 大号清晰（默认）"), ("medium", "👌 标准体型"), ("small", "🤏 精致小巧")] {
             let it = NSMenuItem(title: lbl, action: #selector(pickScale(_:)), keyEquivalent: "")
             it.representedObject = k; it.state = (k == scaleMode) ? .on : .off
             scMenu.addItem(it); scaleItems[k] = it
@@ -733,6 +737,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             ("umbrella",    "☔ 10. 打雷撑油纸伞挡雷"),
             ("sword_duo",   "⚔️ 双娃 3D 御剑兜风"),
             ("woodfish",    "🥁 敲木鱼（功德+1 / Bug-1）"),
+            ("edge_peek",   "👀 扒屏幕边沿「探头杀」"),
+            ("train_walk",  "🚂 排小火车全屏巡山"),
+            ("find_loot",   "🎁 溜达开盲盒捡灵石"),
+            ("sect_party",  "🎉 三连成丹 · 宗门蹦迪狂欢"),
+            ("water_break", "💧 久坐喝水护肝提醒"),
+            ("night_lantern","🏮 深夜提灯笼催睡彩蛋"),
             ("boom",        "💥 炸炉双人焦黑甩锅"),
         ]
         for (key, label) in skits {
@@ -740,10 +750,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             it.representedObject = key
             skitMenu.addItem(it)
         }
-        let skitParent = NSMenuItem(title: "🎬 点播 10 大短剧动作", action: nil, keyEquivalent: "")
+        let skitParent = NSMenuItem(title: "🎬 点播全部 18 套动作剧场", action: nil, keyEquivalent: "")
         skitParent.submenu = skitMenu; menu.addItem(skitParent)
 
         menu.addItem(NSMenuItem.separator())
+
+        miRoam = NSMenuItem(title: "🚶 全屏自由溜达巡山", action: #selector(toggleRoam), keyEquivalent: "")
+        miRoam.state = .on; menu.addItem(miRoam)
+
+        miChase = NSMenuItem(title: "🖱️ 开启追鼠标急刹车", action: #selector(toggleChase), keyEquivalent: "")
+        miChase.state = .off; menu.addItem(miChase)
 
         miLock = NSMenuItem(title: "锁定防误触（全屏 100% 鼠标穿透）", action: #selector(toggleLock), keyEquivalent: "")
         miLock.state = .off; menu.addItem(miLock)
@@ -905,7 +921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc private func pickScale(_ sender: NSMenuItem) {
         guard let k = sender.representedObject as? String else { return }
-        scaleMode = k; UserDefaults.standard.set(k, forKey: "v4_scaleMode")
+        scaleMode = k; UserDefaults.standard.set(k, forKey: "v5_scaleMode")
         for (sk, it) in scaleItems { it.state = (sk == k) ? .on : .off }
         sendToMainJS("window.PetEngine && window.PetEngine.setScale", payload: ["mode": k])
     }
@@ -913,6 +929,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc private func triggerSkit(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         sendToMainJS("window.PetEngine && window.PetEngine.playSkit", payload: ["skit": key])
+    }
+
+    @objc private func toggleRoam() {
+        roamOn.toggle(); miRoam.state = roamOn ? .on : .off
+        sendToMainJS("window.PetEngine && window.PetEngine.setRoam", payload: ["on": roamOn])
+    }
+
+    @objc private func toggleChase() {
+        chaseCursorOn.toggle(); miChase.state = chaseCursorOn ? .on : .off
+        sendToMainJS("window.PetEngine && window.PetEngine.setChaseCursor", payload: ["on": chaseCursorOn])
     }
 
     @objc private func toggleLock() {
