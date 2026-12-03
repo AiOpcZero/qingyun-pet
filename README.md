@@ -1,5 +1,9 @@
 # 🍼 青云宗 AI 修仙桌宠 (QingyunZong AI Desktop Pet)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](../../releases)
+[![LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-black?logo=linux)](https://linux.do)
+
 **零入侵、跨平台（macOS + Windows）、支持国内外全部 AI 大模型的 3D 盲盒/丑萌修仙桌面宠物。**
 
 不管你用的是 **Antigravity、Claude Code、Codex、Cursor、Trae、Cline**，还是网页版的 **DeepSeek、豆包、Kimi、通义千问、智谱清言、腾讯元宝、文心一言、ChatGPT、Claude、Gemini**——AI 干活时半空浮起 3D 小丹炉，任务一完成，金光横跨屏幕飞进大丹炉炸出 **「✨ 丹成了！」**，出错就焦黑甩锅 **「💥 炸炉了！」**。
@@ -100,3 +104,7 @@ qingyun-pet/
 ## 📄 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源，所有角色与道具均为原创 3D 素材，欢迎 Star、Fork 与二次创作！
+
+## 🤝 社区与友情链接
+
+- [LINUX DO](https://linux.do) — 真诚、友善、团结、专业的开发者社区，欢迎来社区交流与反馈建议。
