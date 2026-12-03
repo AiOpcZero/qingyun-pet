@@ -13,7 +13,7 @@ CORE_HTML = ROOT / "core" / "pet_stage.html"
 SWIFT_SRC = ROOT / "macos" / "QingyunPet.swift"
 
 CHAR_KEYS = ["c1_motong", "c2_maorong", "c3_niantu", "c4_laozu", "c18_baoya", "c20_jiwo"]
-FRAME_NAMES = ["idle", "walkA", "walkB", "cheer", "sit"]
+FRAME_NAMES = ["idle", "walkA", "walkB", "sideA", "sideB", "cheer", "sit"]
 PROP_NAMES = [
     "cauldron_3d", "cauldron_boom_3d", "ride_sword_3d",
     "mini_dragon_3d", "milk_bottle_3d", "radish_3d", "umbrella_3d",

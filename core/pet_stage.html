@@ -22,43 +22,55 @@
 <script>
 (() => {
   const CHAR_KEYS = ["c1_motong", "c2_maorong", "c3_niantu", "c4_laozu", "c18_baoya", "c20_jiwo"];
-  const FRAME_NAMES = ["idle", "walkA", "walkB", "cheer", "sit"];
+  const FRAME_NAMES = ["idle", "walkA", "walkB", "sideA", "sideB", "cheer", "sit"];
 
   const RAW_ASSETS = {
-    // 6 characters x 5 articulated frames (idle + walkA + walkB + cheer + sit)
+    // 6 characters x 7 articulated frames (idle + front walkA/B + TRUE SIDE-PROFILE sideA/B + cheer + sit)
     c1_motong_idle: "__URI_c1_motong_idle__",
     c1_motong_walkA: "__URI_c1_motong_walkA__",
     c1_motong_walkB: "__URI_c1_motong_walkB__",
+    c1_motong_sideA: "__URI_c1_motong_sideA__",
+    c1_motong_sideB: "__URI_c1_motong_sideB__",
     c1_motong_cheer: "__URI_c1_motong_cheer__",
     c1_motong_sit: "__URI_c1_motong_sit__",
 
     c2_maorong_idle: "__URI_c2_maorong_idle__",
     c2_maorong_walkA: "__URI_c2_maorong_walkA__",
     c2_maorong_walkB: "__URI_c2_maorong_walkB__",
+    c2_maorong_sideA: "__URI_c2_maorong_sideA__",
+    c2_maorong_sideB: "__URI_c2_maorong_sideB__",
     c2_maorong_cheer: "__URI_c2_maorong_cheer__",
     c2_maorong_sit: "__URI_c2_maorong_sit__",
 
     c3_niantu_idle: "__URI_c3_niantu_idle__",
     c3_niantu_walkA: "__URI_c3_niantu_walkA__",
     c3_niantu_walkB: "__URI_c3_niantu_walkB__",
+    c3_niantu_sideA: "__URI_c3_niantu_sideA__",
+    c3_niantu_sideB: "__URI_c3_niantu_sideB__",
     c3_niantu_cheer: "__URI_c3_niantu_cheer__",
     c3_niantu_sit: "__URI_c3_niantu_sit__",
 
     c4_laozu_idle: "__URI_c4_laozu_idle__",
     c4_laozu_walkA: "__URI_c4_laozu_walkA__",
     c4_laozu_walkB: "__URI_c4_laozu_walkB__",
+    c4_laozu_sideA: "__URI_c4_laozu_sideA__",
+    c4_laozu_sideB: "__URI_c4_laozu_sideB__",
     c4_laozu_cheer: "__URI_c4_laozu_cheer__",
     c4_laozu_sit: "__URI_c4_laozu_sit__",
 
     c18_baoya_idle: "__URI_c18_baoya_idle__",
     c18_baoya_walkA: "__URI_c18_baoya_walkA__",
     c18_baoya_walkB: "__URI_c18_baoya_walkB__",
+    c18_baoya_sideA: "__URI_c18_baoya_sideA__",
+    c18_baoya_sideB: "__URI_c18_baoya_sideB__",
     c18_baoya_cheer: "__URI_c18_baoya_cheer__",
     c18_baoya_sit: "__URI_c18_baoya_sit__",
 
     c20_jiwo_idle: "__URI_c20_jiwo_idle__",
     c20_jiwo_walkA: "__URI_c20_jiwo_walkA__",
     c20_jiwo_walkB: "__URI_c20_jiwo_walkB__",
+    c20_jiwo_sideA: "__URI_c20_jiwo_sideA__",
+    c20_jiwo_sideB: "__URI_c20_jiwo_sideB__",
     c20_jiwo_cheer: "__URI_c20_jiwo_cheer__",
     c20_jiwo_sit: "__URI_c20_jiwo_sit__",
 
@@ -667,11 +679,11 @@
     a.x = Math.max(36, Math.min(W - 36, a.x + a.vx));
     a.vx *= 0.85;
 
-    // Automatic limb stepping animation whenever moving!
+    // Automatic TRUE SIDE-PROFILE human walking cycle whenever moving horizontally!
     if (performance.now() > a.animLockUntil && !currentSkit) {
-      if (Math.abs(a.vx) > 0.32) {
-        const stepPhase = Math.floor(frame / 8) % 2;
-        a.animFrame = stepPhase === 0 ? "walkA" : "walkB";
+      if (Math.abs(a.vx) > 0.30) {
+        const stepPhase = Math.floor(frame / 10) % 2;
+        a.animFrame = stepPhase === 0 ? "sideA" : "sideB";
       } else if (a.vy < -1.5) {
         a.animFrame = "cheer";
       }
@@ -723,7 +735,7 @@
             const stepSp = Math.sign(dx) * Math.min(3.4, Math.abs(dx) * 0.06);
             a.vx = stepSp;
             a.flip = dx >= 0 ? 1 : -1;
-            a.animFrame = (Math.floor((frame + idx * 4) / 7) % 2 === 0) ? "walkA" : "walkB";
+            a.animFrame = (Math.floor((frame + idx * 5) / 8) % 2 === 0) ? "sideA" : "sideB";
           } else if (!cursorMoving && Math.abs(a.vx) > 0.6) {
             // Skid-brake butt-plop!
             a.vx *= 0.2; a.animFrame = "sit"; a.sx = 1.26; a.sy = 0.74;
@@ -755,7 +767,7 @@
             if (Math.abs(dx) > 10) {
               a.vx = Math.sign(dx) * (1.45 + idx * 0.15);
               a.flip = dx >= 0 ? 1 : -1;
-              a.animFrame = (Math.floor((frame + idx * 5) / 9) % 2 === 0) ? "walkA" : "walkB";
+              a.animFrame = (Math.floor((frame + idx * 5) / 10) % 2 === 0) ? "sideA" : "sideB";
               a.homeX = a.x;
             } else {
               // Arrived! Rest 2.5~4.5s (sometimes sit & kick feet!), then pick a new full-screen stroll spot!
@@ -802,6 +814,7 @@
     const sk = currentSkit;
     sk.tick++;
     const step2 = (Math.floor(sk.tick / 8) % 2 === 0) ? "walkA" : "walkB";
+    const sideStep = (Math.floor(sk.tick / 10) % 2 === 0) ? "sideA" : "sideB";
 
     if (sk.name === "thunder") {
       const { victim, buddy } = sk.data;
@@ -965,11 +978,11 @@
         rightA.flip = Math.cos(t) >= 0 ? 1 : -1;
         leftA.x += (rightA.x - Math.sign(Math.cos(t)) * 48 - leftA.x) * 0.14;
         leftA.flip = rightA.x >= leftA.x ? 1 : -1;
-        leftA.animFrame = step2; rightA.animFrame = (step2 === "walkA" ? "walkB" : "walkA");
+        leftA.animFrame = sideStep; rightA.animFrame = (sideStep === "sideA" ? "sideB" : "sideA");
         if (sk.tick % 16 === 0) { leftA.vy = -3.2; rightA.vy = -3.8; }
       } else {
         leftA.x += (leftA.homeX - leftA.x) * 0.16; rightA.x += (rightA.homeX - rightA.x) * 0.16;
-        leftA.animFrame = step2; rightA.animFrame = step2;
+        leftA.animFrame = sideStep; rightA.animFrame = sideStep;
       }
     } else if (sk.name === "rps") {
       leftA.flip = rightA.x >= leftA.x ? 1 : -1;
@@ -1011,8 +1024,8 @@
       const edgeX = side === "left" ? 10 : W - 10;
       if (sk.tick < 55) {
         peeker.x += (edgeX - peeker.x) * 0.10;
-        peeker.flip = side === "left" ? 1 : -1;
-        peeker.animFrame = step2;
+        peeker.flip = side === "left" ? -1 : 1;
+        peeker.animFrame = sideStep;
       } else if (sk.tick < 155) {
         peeker.x = edgeX;
         peeker.flip = side === "left" ? 1 : -1;
@@ -1022,27 +1035,28 @@
       } else {
         peeker.rot *= 0.8;
         peeker.x += (origX - peeker.x) * 0.12;
-        peeker.animFrame = step2;
+        peeker.flip = origX >= peeker.x ? 1 : -1;
+        peeker.animFrame = sideStep;
       }
     } else if (sk.name === "train_walk") {
-      // 3. Cute choo-choo train stroll across the screen!
+      // 3. Cute choo-choo train stroll across the screen in true side profile!
       const dir = sk.data.dir;
-      leftA.vx = dir * 1.85; leftA.flip = dir; leftA.animFrame = step2; leftA.homeX = leftA.x;
+      leftA.vx = dir * 1.85; leftA.flip = dir; leftA.animFrame = sideStep; leftA.homeX = leftA.x;
       if (leftA.x < 75) sk.data.dir = 1;
       if (leftA.x > W - 75) sk.data.dir = -1;
-      const followX = leftA.x - dir * Math.round(62 * uiScale);
+      const followX = leftA.x - dir * Math.round(64 * uiScale);
       rightA.x += (followX - rightA.x) * 0.14;
       rightA.y += (leftA.y - rightA.y) * 0.08;
-      rightA.flip = dir; rightA.animFrame = (step2 === "walkA" ? "walkB" : "walkA"); rightA.homeX = rightA.x;
+      rightA.flip = dir; rightA.animFrame = (sideStep === "sideA" ? "sideB" : "sideA"); rightA.homeX = rightA.x;
       if (sk.tick % 36 === 0) spawnFloater(leftA.x, leftA.y - charBaseH() - 8, "🚂嘟嘟~", "#fde047", 11);
     } else if (sk.name === "find_loot") {
-      // 4. Run to floor sparkle & open random blind-box loot!
+      // 4. Run to floor sparkle in true side profile & open random blind-box loot!
       const { finder, good } = sk.data;
       if (floorLoot && !floorLoot.picked) {
         const dx = floorLoot.x - finder.x;
         if (Math.abs(dx) > 16) {
           finder.vx = Math.sign(dx) * 2.4; finder.flip = dx >= 0 ? 1 : -1;
-          finder.animFrame = step2; finder.homeX = finder.x;
+          finder.animFrame = sideStep; finder.homeX = finder.x;
         } else {
           floorLoot.picked = true;
           finder.animFrame = good ? "cheer" : "sit";
@@ -1084,10 +1098,10 @@
         sfxWoodfish();
       }
     } else if (sk.name === "night_lantern") {
-      // 8. Slow sleepy lantern patrol
+      // 8. Slow sleepy lantern patrol in true side profile
       leftA.vx = Math.sin(sk.tick * 0.03) * 1.1; leftA.flip = leftA.vx >= 0 ? 1 : -1;
       rightA.vx = -Math.sin(sk.tick * 0.03) * 1.1; rightA.flip = rightA.vx >= 0 ? 1 : -1;
-      leftA.animFrame = step2; rightA.animFrame = step2;
+      leftA.animFrame = sideStep; rightA.animFrame = sideStep;
       if (sk.tick % 46 === 0) spawnFloater(leftA.x, leftA.y - charBaseH() - 10, "💤 快去睡~", "#fde68a", 12);
     }
 
@@ -1133,6 +1147,8 @@
     const bx = a.sx * (1 + breath), by = a.sy * (1 - breath);
     const bob = a === grabbedActor ? Math.sin(frame * 0.42) * 3.2
       : (a.ridingSword || a.ridingDragon) ? Math.sin(frame * 0.14) * 3
+      : (a.animFrame === "sideB") ? -3.2
+      : (a.animFrame === "sideA") ? 0.5
       : (a.animFrame === "walkA" || a.animFrame === "walkB") ? Math.abs(Math.sin(frame * 0.35)) * -3.5
       : Math.sin(frame * 0.09 + (a === leftA ? 0 : 1.7)) * 1.2;
 
