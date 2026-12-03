@@ -5,6 +5,7 @@ import base64
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +33,7 @@ def compile_stage_html(out_path: Path):
     out_path.write_text(html, "utf-8")
     m = re.search(r"<script>([\s\S]*)</script>", html)
     if m and shutil.which("node"):
-        tmp = Path("/tmp/qingyun_js_check.js")
+        tmp = Path(tempfile.gettempdir()) / "qingyun_js_check.js"
         tmp.write_text(m.group(1), "utf-8")
         subprocess.run(["node", "--check", str(tmp)], check=True)
         tmp.unlink(missing_ok=True)
