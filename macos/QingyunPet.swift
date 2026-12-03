@@ -563,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var chaseCursorOn = false
     private var soundOn = false
     private var scaleMode = "large"
+    private var paceMode = "focus"
 
     private var leftChar = "c1_motong"
     private var rightChar = "c2_maorong"
@@ -580,6 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var leftOutfitItems: [Int: NSMenuItem] = [:]
     private var rightOutfitItems: [Int: NSMenuItem] = [:]
     private var scaleItems: [String: NSMenuItem] = [:]
+    private var paceItems: [String: NSMenuItem] = [:]
     private var miRoam: NSMenuItem!
     private var miChase: NSMenuItem!
     private var miLock: NSMenuItem!
@@ -603,6 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         leftOutfit = UserDefaults.standard.integer(forKey: "v4_leftOutfit")
         rightOutfit = UserDefaults.standard.integer(forKey: "v4_rightOutfit")
         scaleMode = UserDefaults.standard.string(forKey: "v5_scaleMode") ?? "large"
+        paceMode = UserDefaults.standard.string(forKey: "v5_paceMode") ?? "focus"
 
         setupFullScreenWindow()
         setupStatusBar()
@@ -720,6 +723,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         let scParent = NSMenuItem(title: "📏 调整萌娃与丹炉大小", action: nil, keyEquivalent: "")
         scParent.submenu = scMenu; menu.addItem(scParent)
+
+        let pMenu = NSMenu()
+        for (k, lbl) in [("focus", "🧘 专注办公模式（默认 · 低打扰护专注）"), ("lively", "🎬 活泼展示模式（拍视频 / 炫耀用）")] {
+            let it = NSMenuItem(title: lbl, action: #selector(pickPace(_:)), keyEquivalent: "")
+            it.representedObject = k; it.state = (k == paceMode) ? .on : .off
+            pMenu.addItem(it); paceItems[k] = it
+        }
+        let pParent = NSMenuItem(title: "⏱️ 动作频率模式（2 档）", action: nil, keyEquivalent: "")
+        pParent.submenu = pMenu; menu.addItem(pParent)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -845,7 +857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "w": Int(sf.width), "h": Int(sf.height),
                 "cx": cx, "cy": cy, "lx": lx, "ly": ly, "rx": rx, "ry": ry, "mx": mx, "my": my,
                 "leftChar": leftChar, "rightChar": rightChar,
-                "leftOutfit": leftOutfit, "rightOutfit": rightOutfit, "scaleMode": scaleMode,
+                "leftOutfit": leftOutfit, "rightOutfit": rightOutfit, "scaleMode": scaleMode, "pace": paceMode,
             ])
         default:
             break
@@ -924,6 +936,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         scaleMode = k; UserDefaults.standard.set(k, forKey: "v5_scaleMode")
         for (sk, it) in scaleItems { it.state = (sk == k) ? .on : .off }
         sendToMainJS("window.PetEngine && window.PetEngine.setScale", payload: ["mode": k])
+    }
+
+    @objc private func pickPace(_ sender: NSMenuItem) {
+        guard let k = sender.representedObject as? String else { return }
+        paceMode = k; UserDefaults.standard.set(k, forKey: "v5_paceMode")
+        for (pk, it) in paceItems { it.state = (pk == k) ? .on : .off }
+        sendToMainJS("window.PetEngine && window.PetEngine.setPace", payload: ["mode": k])
     }
 
     @objc private func triggerSkit(_ sender: NSMenuItem) {

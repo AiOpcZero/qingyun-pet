@@ -31,6 +31,7 @@ internal sealed class PetConfig
     public int LeftOutfit { get; set; } = 0;
     public int RightOutfit { get; set; } = 0;
     public string ScaleMode { get; set; } = "large";
+    public string PaceMode { get; set; } = "focus";
 }
 
 internal sealed class UniversalWinMonitor : IDisposable
@@ -613,7 +614,7 @@ internal sealed class PetOverlayForm : Form
                     w = cssW, h = cssH, cx, cy, lx, ly, rx, ry, mx = _cfg.Mx, my = _cfg.My,
                     leftChar = _cfg.LeftChar, rightChar = _cfg.RightChar,
                     leftOutfit = _cfg.LeftOutfit, rightOutfit = _cfg.RightOutfit,
-                    scaleMode = _cfg.ScaleMode
+                    scaleMode = _cfg.ScaleMode, pace = _cfg.PaceMode
                 });
             }
         }
@@ -662,6 +663,11 @@ internal sealed class PetOverlayForm : Form
         scSub.DropDownItems.Add("👌 标准体型", null, (_, _) => { _cfg.ScaleMode = "medium"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "medium" }); });
         scSub.DropDownItems.Add("🤏 精致小巧", null, (_, _) => { _cfg.ScaleMode = "small"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "small" }); });
         _menu.Items.Add(scSub);
+
+        var pSub = new ToolStripMenuItem("⏱️ 动作频率模式（2 档）");
+        pSub.DropDownItems.Add("🧘 专注办公模式（默认 · 低打扰）", null, (_, _) => { _cfg.PaceMode = "focus"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setPace", new { mode = "focus" }); });
+        pSub.DropDownItems.Add("🎬 活泼展示模式（拍视频用）", null, (_, _) => { _cfg.PaceMode = "lively"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setPace", new { mode = "lively" }); });
+        _menu.Items.Add(pSub);
 
         _menu.Items.Add(new ToolStripSeparator());
         var roamItem = new ToolStripMenuItem("🚶 全屏自由溜达巡山") { CheckOnClick = true, Checked = true };
