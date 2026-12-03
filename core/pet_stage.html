@@ -325,7 +325,7 @@
   const floaters = [];
 
   let frame = 0;
-  let nextAutoSkitAt = performance.now() + 7500;
+  let nextAutoSkitAt = performance.now() + 26000;
   let autoSkitBag = [];
   let isWorking = false;
   let currentSkit = null;
@@ -484,7 +484,7 @@
   function startSkit(name, duration = 220, data = {}, isInteractive = false) {
     clearActorProps();
     currentSkit = { name, tick: 0, duration, data, isInteractive };
-    nextAutoSkitAt = performance.now() + 9500 + Math.random() * 5500;
+    nextAutoSkitAt = performance.now() + 45000 + Math.random() * 30000;
 
     if (name === "thunder") {
       const victim = Math.random() > 0.5 ? leftA : rightA;
@@ -796,22 +796,26 @@
         if (roamMode) {
           let rt = roamTargets[rk];
           if (!rt) {
-            rt = { tx: Math.max(72, Math.min(W - 72, a.x + (Math.random() > 0.5 ? 1 : -1) * (140 + Math.random() * 260))), waitUntil: 0 };
+            rt = {
+              tx: Math.max(72, Math.min(W - 72, a.x + (Math.random() > 0.5 ? 1 : -1) * (120 + Math.random() * 220))),
+              waitUntil: now + 6000 + idx * 4500,
+              restPose: "idle",
+            };
             roamTargets[rk] = rt;
           }
           if (now < rt.waitUntil) {
-            // Resting between strolls (alternates sitting & breathing idle)
+            // Calm resting between strolls (alternates sitting & breathing idle)
             a.animFrame = (rt.restPose || "idle");
           } else {
             const dx = rt.tx - a.x;
             if (Math.abs(dx) > 10) {
-              a.vx = Math.sign(dx) * (1.45 + idx * 0.15);
+              a.vx = Math.sign(dx) * (1.05 + idx * 0.12);
               a.flip = dx >= 0 ? 1 : -1;
-              a.animFrame = (Math.floor((frame + idx * 5) / 10) % 2 === 0) ? "sideA" : "sideB";
+              a.animFrame = (Math.floor((frame + idx * 6) / 12) % 2 === 0) ? "sideA" : "sideB";
               a.homeX = a.x;
             } else {
-              // Arrived! Rest 2.5~4.5s (sometimes sit & kick feet!), then pick a new full-screen stroll spot!
-              rt.waitUntil = now + 2400 + Math.random() * 2200;
+              // Arrived! Calmly rest 12~22s before strolling again
+              rt.waitUntil = now + 12000 + Math.random() * 10000;
               rt.restPose = Math.random() > 0.45 ? "sit" : "idle";
               rt.tx = Math.max(72, Math.min(W - 72, 80 + Math.random() * (W - 160)));
               a.homeX = a.x;
@@ -827,8 +831,8 @@
         if (a.y > a.homeY) a.y = a.homeY;
       });
 
-      // 3. Spontaneous Roaming Encounter when the two strolling babies bump into each other!
-      if (roamMode && !cauldron.boom && (now - lastEncounterAt) > 22000) {
+      // 3. Spontaneous Roaming Encounter (calm 60s cooldown so it feels delightful, not noisy!)
+      if (roamMode && !cauldron.boom && (now - lastEncounterAt) > 60000) {
         if (Math.abs(leftA.x - rightA.x) < minActorSeparation() + 8 && Math.abs(leftA.y - rightA.y) < charBaseH() * 0.6) {
           lastEncounterAt = now;
           const roll = Math.random();
