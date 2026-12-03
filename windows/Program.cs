@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 
 namespace QingyunPet;
 
@@ -32,6 +33,13 @@ internal sealed class PetConfig
     public int RightOutfit { get; set; } = 0;
     public string ScaleMode { get; set; } = "large";
     public string PaceMode { get; set; } = "focus";
+    public bool RoamOn { get; set; } = true;
+    public bool ChaseCursorOn { get; set; } = false;
+    public bool SoundOn { get; set; } = false;
+    public bool LockOn { get; set; } = false;
+    public string StatsDay { get; set; } = "";
+    public int PillsCount { get; set; } = 0;
+    public int BoomsCount { get; set; } = 0;
 }
 
 internal sealed class UniversalWinMonitor : IDisposable
@@ -48,9 +56,16 @@ internal sealed class UniversalWinMonitor : IDisposable
     public event Action<List<Dictionary<string, object>>>? OnTasks;
     public event Action<int, int>? OnStats;
 
+    public void SeedStats(int pills, int booms)
+    {
+        _pills = pills;
+        _booms = booms;
+    }
+
     public void Start()
     {
         StartHttpBridge();
+        OnStats?.Invoke(_pills, _booms);
         Task.Run(PollLoopAsync);
     }
 
@@ -458,10 +473,19 @@ internal sealed class PetOverlayForm : Form
 
     private List<RectangleF> _hitBoxes = new();
     private bool _clickThrough = true;
-    private bool _locked = false;
     private bool _hidden = false;
-    private bool _soundOn = false;
+    private PointF _lastPushedCursor = new(-999, -999);
+    private int _cursorPushTick = 0;
     private ToolStripMenuItem _miStats = new("✨ 成丹 0 炉 | 💥 炸炉 0 次") { Enabled = false };
+    private readonly Dictionary<string, ToolStripMenuItem> _leftCharItems = new();
+    private readonly Dictionary<string, ToolStripMenuItem> _rightCharItems = new();
+    private readonly Dictionary<int, ToolStripMenuItem> _leftOutfitItems = new();
+    private readonly Dictionary<int, ToolStripMenuItem> _rightOutfitItems = new();
+    private readonly Dictionary<string, ToolStripMenuItem> _scaleItems = new();
+    private readonly Dictionary<string, ToolStripMenuItem> _paceItems = new();
+
+    private const string AutoStartRegKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string AutoStartValueName = "QingyunZongAIPet";
 
     private static readonly (string Key, string Label)[] CharCatalog =
     {
@@ -493,8 +517,25 @@ internal sealed class PetOverlayForm : Form
         Controls.Add(_web);
 
         BuildTrayMenu();
+        SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
         Load += async (_, _) => await InitAsync();
-        FormClosed += (_, _) => { _hitTimer.Stop(); _monitor.Dispose(); _tray.Visible = false; };
+        FormClosed += (_, _) =>
+        {
+            SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
+            _hitTimer.Stop();
+            _monitor.Dispose();
+            _tray.Visible = false;
+        };
+    }
+
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        BeginInvoke(() =>
+        {
+            Bounds = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+            float scale = DeviceDpi / 96f;
+            InvokeJs("window.PetEngine && window.PetEngine.onResize", new { w = (int)(Width / scale), h = (int)(Height / scale) });
+        });
     }
 
     protected override CreateParams CreateParams
@@ -524,6 +565,15 @@ internal sealed class PetOverlayForm : Form
                 _cfg = JsonSerializer.Deserialize<PetConfig>(File.ReadAllText(_cfgPath)) ?? new PetConfig();
         }
         catch { _cfg = new PetConfig(); }
+
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        if (_cfg.StatsDay != today)
+        {
+            _cfg.StatsDay = today;
+            _cfg.PillsCount = 0;
+            _cfg.BoomsCount = 0;
+        }
+        _monitor.SeedStats(_cfg.PillsCount, _cfg.BoomsCount);
     }
 
     private void SaveConfig()
@@ -547,18 +597,36 @@ internal sealed class PetOverlayForm : Form
 
         _monitor.OnEvent += ev => InvokeJs("window.PetEngine && window.PetEngine.onAgyEvent", ev);
         _monitor.OnTasks += tasks => InvokeJs("window.PetEngine && window.PetEngine.onTasks", new { tasks });
-        _monitor.OnStats += (p, b) => BeginInvoke(() => { _miStats.Text = $"✨ 成丹 {p} 炉 | 💥 炸炉 {b} 次"; });
+        _monitor.OnStats += (p, b) => BeginInvoke(() =>
+        {
+            _miStats.Text = $"✨ 成丹 {p} 炉 | 💥 炸炉 {b} 次";
+            _cfg.StatsDay = DateTime.Now.ToString("yyyy-MM-dd");
+            _cfg.PillsCount = p;
+            _cfg.BoomsCount = b;
+            SaveConfig();
+        });
         _monitor.Start();
     }
 
     private void UpdateSmartHitTest()
     {
-        if (_hidden || _locked) { SetClickThrough(true); return; }
+        if (_hidden) { SetClickThrough(true); return; }
         var cur = Cursor.Position;
         var local = PointToClient(cur);
         float scale = DeviceDpi / 96f;
         float cssX = local.X / scale;
         float cssY = local.Y / scale;
+
+        _cursorPushTick++;
+        float dcx = cssX - _lastPushedCursor.X, dcy = cssY - _lastPushedCursor.Y;
+        bool moved = Math.Sqrt(dcx * dcx + dcy * dcy) > 2.5;
+        if (_cfg.ChaseCursorOn ? moved : (moved && _cursorPushTick % 4 == 0))
+        {
+            _lastPushedCursor = new PointF(cssX, cssY);
+            InvokeJs("window.PetEngine && window.PetEngine.onGlobalCursor", new { x = (int)cssX, y = (int)cssY });
+        }
+
+        if (_cfg.LockOn) { SetClickThrough(true); return; }
         bool inside = _hitBoxes.Any(r => r.Contains(cssX, cssY));
         SetClickThrough(!inside);
     }
@@ -614,7 +682,8 @@ internal sealed class PetOverlayForm : Form
                     w = cssW, h = cssH, cx, cy, lx, ly, rx, ry, mx = _cfg.Mx, my = _cfg.My,
                     leftChar = _cfg.LeftChar, rightChar = _cfg.RightChar,
                     leftOutfit = _cfg.LeftOutfit, rightOutfit = _cfg.RightOutfit,
-                    scaleMode = _cfg.ScaleMode, pace = _cfg.PaceMode
+                    scaleMode = _cfg.ScaleMode, pace = _cfg.PaceMode,
+                    roam = _cfg.RoamOn, chase = _cfg.ChaseCursorOn, sound = _cfg.SoundOn
                 });
             }
         }
@@ -628,6 +697,45 @@ internal sealed class PetOverlayForm : Form
         BeginInvoke(() => { try { _web.CoreWebView2.ExecuteScriptAsync($"{fn}({json});"); } catch { } });
     }
 
+    private static bool IsAutoStartEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(AutoStartRegKey, false);
+            return key?.GetValue(AutoStartValueName) != null;
+        }
+        catch { return false; }
+    }
+
+    private static void SetAutoStart(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(AutoStartRegKey, true);
+            if (key == null) return;
+            if (enabled)
+            {
+                var exe = Environment.ProcessPath;
+                if (!string.IsNullOrEmpty(exe)) key.SetValue(AutoStartValueName, $"\"{exe}\"");
+            }
+            else
+            {
+                key.DeleteValue(AutoStartValueName, false);
+            }
+        }
+        catch { }
+    }
+
+    private void SyncMenuChecks()
+    {
+        foreach (var kv in _leftCharItems) kv.Value.Checked = kv.Key == _cfg.LeftChar;
+        foreach (var kv in _rightCharItems) kv.Value.Checked = kv.Key == _cfg.RightChar;
+        foreach (var kv in _leftOutfitItems) kv.Value.Checked = kv.Key == _cfg.LeftOutfit;
+        foreach (var kv in _rightOutfitItems) kv.Value.Checked = kv.Key == _cfg.RightOutfit;
+        foreach (var kv in _scaleItems) kv.Value.Checked = kv.Key == _cfg.ScaleMode;
+        foreach (var kv in _paceItems) kv.Value.Checked = kv.Key == _cfg.PaceMode;
+    }
+
     private void BuildTrayMenu()
     {
         _menu.Items.Add(_miStats);
@@ -635,13 +743,33 @@ internal sealed class PetOverlayForm : Form
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("✨ 演示：小丹炉炼丹 → 金光飞入大丹炉", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.demoFlyingPill", new { }));
         _menu.Items.Add("📌 摆位模式：临时显示小丹炉", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.pinMiniForPlacement", new { }));
+        _menu.Items.Add("🎲 随机换一组新搭档（6 娃任搭）", null, (_, _) =>
+        {
+            var rng = Random.Shared;
+            var shuffled = CharCatalog.OrderBy(_ => rng.Next()).ToArray();
+            _cfg.LeftChar = shuffled[0].Key;
+            _cfg.RightChar = shuffled[1].Key;
+            _cfg.LeftOutfit = rng.Next(0, 3);
+            _cfg.RightOutfit = rng.Next(0, 3);
+            SaveConfig();
+            SyncMenuChecks();
+            PushActors();
+        });
+        _menu.Items.Add(new ToolStripSeparator());
 
         var lSub = new ToolStripMenuItem("👈 换左边角色（6 选 1）");
         var rSub = new ToolStripMenuItem("👉 换右边角色（6 选 1）");
         foreach (var (k, lbl) in CharCatalog)
         {
-            lSub.DropDownItems.Add(lbl, null, (_, _) => { _cfg.LeftChar = k; SaveConfig(); PushActors(); });
-            rSub.DropDownItems.Add(lbl, null, (_, _) => { _cfg.RightChar = k; SaveConfig(); PushActors(); });
+            var li = new ToolStripMenuItem(lbl);
+            li.Click += (_, _) => { _cfg.LeftChar = k; SaveConfig(); SyncMenuChecks(); PushActors(); };
+            lSub.DropDownItems.Add(li);
+            _leftCharItems[k] = li;
+
+            var ri = new ToolStripMenuItem(lbl);
+            ri.Click += (_, _) => { _cfg.RightChar = k; SaveConfig(); SyncMenuChecks(); PushActors(); };
+            rSub.DropDownItems.Add(ri);
+            _rightCharItems[k] = ri;
         }
         _menu.Items.Add(lSub);
         _menu.Items.Add(rSub);
@@ -652,46 +780,119 @@ internal sealed class PetOverlayForm : Form
         for (int i = 0; i < 3; i++)
         {
             int idx = i;
-            loSub.DropDownItems.Add(outfits[i], null, (_, _) => { _cfg.LeftOutfit = idx; SaveConfig(); PushActors(); });
-            roSub.DropDownItems.Add(outfits[i], null, (_, _) => { _cfg.RightOutfit = idx; SaveConfig(); PushActors(); });
+            var loi = new ToolStripMenuItem(outfits[i]);
+            loi.Click += (_, _) => { _cfg.LeftOutfit = idx; SaveConfig(); SyncMenuChecks(); PushActors(); };
+            loSub.DropDownItems.Add(loi);
+            _leftOutfitItems[idx] = loi;
+
+            var roi = new ToolStripMenuItem(outfits[i]);
+            roi.Click += (_, _) => { _cfg.RightOutfit = idx; SaveConfig(); SyncMenuChecks(); PushActors(); };
+            roSub.DropDownItems.Add(roi);
+            _rightOutfitItems[idx] = roi;
         }
         _menu.Items.Add(loSub);
         _menu.Items.Add(roSub);
 
         var scSub = new ToolStripMenuItem("📏 调整萌娃与丹炉大小");
-        scSub.DropDownItems.Add("🖐 大号清晰（默认）", null, (_, _) => { _cfg.ScaleMode = "large"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "large" }); });
-        scSub.DropDownItems.Add("👌 标准体型", null, (_, _) => { _cfg.ScaleMode = "medium"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "medium" }); });
-        scSub.DropDownItems.Add("🤏 精致小巧", null, (_, _) => { _cfg.ScaleMode = "small"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = "small" }); });
+        foreach (var (k, lbl) in new[] { ("large", "🖐 大号清晰（默认）"), ("medium", "👌 标准体型"), ("small", "🤏 精致小巧") })
+        {
+            var sci = new ToolStripMenuItem(lbl);
+            sci.Click += (_, _) => { _cfg.ScaleMode = k; SaveConfig(); SyncMenuChecks(); InvokeJs("window.PetEngine && window.PetEngine.setScale", new { mode = k }); };
+            scSub.DropDownItems.Add(sci);
+            _scaleItems[k] = sci;
+        }
         _menu.Items.Add(scSub);
 
         var pSub = new ToolStripMenuItem("⏱️ 动作频率模式（2 档）");
-        pSub.DropDownItems.Add("🧘 专注办公模式（默认 · 低打扰）", null, (_, _) => { _cfg.PaceMode = "focus"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setPace", new { mode = "focus" }); });
-        pSub.DropDownItems.Add("🎬 活泼展示模式（拍视频用）", null, (_, _) => { _cfg.PaceMode = "lively"; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setPace", new { mode = "lively" }); });
+        foreach (var (k, lbl) in new[] { ("focus", "🧘 专注办公模式（默认 · 低打扰）"), ("lively", "🎬 活泼展示模式（拍视频用）") })
+        {
+            var pi = new ToolStripMenuItem(lbl);
+            pi.Click += (_, _) => { _cfg.PaceMode = k; SaveConfig(); SyncMenuChecks(); InvokeJs("window.PetEngine && window.PetEngine.setPace", new { mode = k }); };
+            pSub.DropDownItems.Add(pi);
+            _paceItems[k] = pi;
+        }
         _menu.Items.Add(pSub);
 
         _menu.Items.Add(new ToolStripSeparator());
-        var roamItem = new ToolStripMenuItem("🚶 全屏自由溜达巡山") { CheckOnClick = true, Checked = true };
-        roamItem.Click += (_, _) => InvokeJs("window.PetEngine && window.PetEngine.setRoam", new { on = roamItem.Checked });
+        var skitSub = new ToolStripMenuItem("🎬 点播全部 18 套动作剧场");
+        (string Key, string Label)[] skits =
+        {
+            ("thunder",     "⚡ 1. 迷你渡劫劈雷"),
+            ("talismans",   "🧧 2. 掐诀撒黄符加持"),
+            ("drink_milk",  "🍼 3. 坐地吨吨喝灵奶回血"),
+            ("bossy",       "👑 4. 三岁半掌门背手放狠话"),
+            ("hotpot",      "🍲 5. 丹炉偷偷涮火锅"),
+            ("radish",      "💨 6. 施法翻车变大白萝卜"),
+            ("dragon_ride", "🐉 7. 骑迷你胖小龙巡逻"),
+            ("mirror",      "🪞 8. 掏小铜镜臭美晃脑袋"),
+            ("cheer_flag",  "🚩 9. 举小红旗呐喊加油"),
+            ("umbrella",    "☔ 10. 打雷撑油纸伞挡雷"),
+            ("sword_duo",   "⚔️ 双娃 3D 御剑兜风"),
+            ("woodfish",    "🥁 敲木鱼（功德+1 / Bug-1）"),
+            ("edge_peek",   "👀 扒屏幕边沿「探头杀」"),
+            ("train_walk",  "🚂 排小火车全屏巡山"),
+            ("find_loot",   "🎁 溜达开盲盒捡灵石"),
+            ("sect_party",  "🎉 三连成丹 · 宗门蹦迪狂欢"),
+            ("water_break", "💧 久坐喝水护肝提醒"),
+            ("night_lantern","🏮 深夜提灯笼催睡彩蛋"),
+            ("boom",        "💥 炸炉双人焦黑甩锅"),
+        };
+        foreach (var (skKey, skLbl) in skits)
+        {
+            skitSub.DropDownItems.Add(skLbl, null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.playSkit", new { skit = skKey }));
+        }
+        _menu.Items.Add(skitSub);
+
+        _menu.Items.Add(new ToolStripSeparator());
+        var roamItem = new ToolStripMenuItem("🚶 全屏自由溜达巡山") { CheckOnClick = true, Checked = _cfg.RoamOn };
+        roamItem.Click += (_, _) => { _cfg.RoamOn = roamItem.Checked; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setRoam", new { on = _cfg.RoamOn }); };
         _menu.Items.Add(roamItem);
 
-        var chaseItem = new ToolStripMenuItem("🖱️ 开启追鼠标急刹车") { CheckOnClick = true, Checked = false };
-        chaseItem.Click += (_, _) => InvokeJs("window.PetEngine && window.PetEngine.setChaseCursor", new { on = chaseItem.Checked });
+        var chaseItem = new ToolStripMenuItem("🖱️ 开启追鼠标急刹车") { CheckOnClick = true, Checked = _cfg.ChaseCursorOn };
+        chaseItem.Click += (_, _) => { _cfg.ChaseCursorOn = chaseItem.Checked; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setChaseCursor", new { on = _cfg.ChaseCursorOn }); };
         _menu.Items.Add(chaseItem);
 
-        var lockItem = new ToolStripMenuItem("锁定防误触（100% 鼠标穿透）") { CheckOnClick = true };
-        lockItem.Click += (_, _) => { _locked = lockItem.Checked; if (_locked) SetClickThrough(true); };
+        var lockItem = new ToolStripMenuItem("锁定防误触（100% 鼠标穿透）") { CheckOnClick = true, Checked = _cfg.LockOn };
+        lockItem.Click += (_, _) => { _cfg.LockOn = lockItem.Checked; SaveConfig(); if (_cfg.LockOn) SetClickThrough(true); };
         _menu.Items.Add(lockItem);
 
-        var sndItem = new ToolStripMenuItem("开启软萌音效") { CheckOnClick = true };
-        sndItem.Click += (_, _) => { _soundOn = sndItem.Checked; InvokeJs("window.PetEngine && window.PetEngine.setSound", new { on = _soundOn }); };
+        var sndItem = new ToolStripMenuItem("开启软萌音效") { CheckOnClick = true, Checked = _cfg.SoundOn };
+        sndItem.Click += (_, _) => { _cfg.SoundOn = sndItem.Checked; SaveConfig(); InvokeJs("window.PetEngine && window.PetEngine.setSound", new { on = _cfg.SoundOn }); };
         _menu.Items.Add(sndItem);
 
+        var autoItem = new ToolStripMenuItem("🚀 开机自动启动") { CheckOnClick = true, Checked = IsAutoStartEnabled() };
+        autoItem.Click += (_, _) => SetAutoStart(autoItem.Checked);
+        _menu.Items.Add(autoItem);
+
         var hideItem = new ToolStripMenuItem("暂时隐身") { CheckOnClick = true };
-        hideItem.Click += (_, _) => { _hidden = hideItem.Checked; Visible = !_hidden; };
+        hideItem.Click += (_, _) =>
+        {
+            _hidden = hideItem.Checked;
+            InvokeJs("window.PetEngine && window.PetEngine.setPaused", new { paused = _hidden });
+            Visible = !_hidden;
+        };
         _menu.Items.Add(hideItem);
+
+        _menu.Items.Add("重置全部默认位置", null, (_, _) =>
+        {
+            float scale = DeviceDpi / 96f;
+            int cssW = (int)(Width / scale), cssH = (int)(Height / scale);
+            _cfg.Cx = cssW - 230; _cfg.Cy = cssH - 132;
+            _cfg.Lx = _cfg.Cx - 64; _cfg.Ly = _cfg.Cy;
+            _cfg.Rx = _cfg.Cx + 64; _cfg.Ry = _cfg.Cy;
+            _cfg.Mx = 280; _cfg.My = 360;
+            SaveConfig();
+            InvokeJs("window.PetEngine && window.PetEngine.resetPos", new
+            {
+                cx = _cfg.Cx, cy = _cfg.Cy, lx = _cfg.Lx, ly = _cfg.Ly,
+                rx = _cfg.Rx, ry = _cfg.Ry, mx = _cfg.Mx, my = _cfg.My
+            });
+        });
 
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("退出青云宗萌娃", null, (_, _) => Close());
+
+        SyncMenuChecks();
 
         _tray.Icon = SystemIcons.Application;
         _tray.Text = "青云宗 AI 修仙桌宠";
@@ -714,6 +915,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        using var mutex = new Mutex(true, "Global\\QingyunZongPetSingleInstance", out bool createdNew);
+        if (!createdNew) return;
         ApplicationConfiguration.Initialize();
         Application.Run(new PetOverlayForm());
     }

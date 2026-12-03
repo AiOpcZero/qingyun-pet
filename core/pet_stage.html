@@ -266,12 +266,30 @@
   function cauldronH() { return Math.round(86 * uiScale); }
   function miniCauldronS() { return Math.round(30 * uiScale); }
 
+  function clampAllToBounds() {
+    cauldron.x = Math.max(44, Math.min(W - 44, cauldron.x));
+    cauldron.y = Math.max(80, Math.min(H - 16, cauldron.y));
+    miniAnchor.x = Math.max(24, Math.min(W - 24, miniAnchor.x));
+    miniAnchor.y = Math.max(28, Math.min(H - 28, miniAnchor.y));
+    [leftA, rightA].forEach(a => {
+      a.x = Math.max(40, Math.min(W - 40, a.x));
+      a.y = Math.max(70, Math.min(H - 16, a.y));
+      a.homeX = Math.max(40, Math.min(W - 40, a.homeX));
+      a.homeY = Math.max(70, Math.min(H - 16, a.homeY));
+    });
+    activeTasks.forEach((t, i) => {
+      const p = floatingMiniPos(i, activeTasks.length);
+      t.x = p.x; t.y = p.y;
+    });
+  }
+
   function resizeCanvas(nw, nh) {
     W = Math.max(480, nw || window.innerWidth || 1440);
     H = Math.max(360, nh || window.innerHeight || 875);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = W * dpr; cv.height = H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (typeof cauldron !== "undefined") clampAllToBounds();
   }
   window.addEventListener("resize", () => resizeCanvas(window.innerWidth, window.innerHeight));
 
@@ -428,15 +446,21 @@
     });
   }
 
+  let pinPlaceTimer = null;
   function pinMiniForPlacement() {
-    demoLockUntil = performance.now() + 12000;
+    demoLockUntil = performance.now() + 15000;
     const p0 = floatingMiniPos(0, 1);
-    activeTasks = [{ id: "pin_place", title: "按住我拖到全屏任意位置（12秒后自动隐藏）", x: p0.x, y: p0.y }];
+    activeTasks = [{ id: "pin_place", title: "按住我拖到全屏任意位置（松手后保存）", x: p0.x, y: p0.y }];
     spawnParticles(p0.x, p0.y, "#fde047", 14, "spark");
     say(leftA, "📌 小丹炉亮出来啦，直接按住拖到你想放的地方！", 3600, "#fde047");
-    setTimeout(() => {
-      activeTasks = activeTasks.filter(t => t.id !== "pin_place");
-    }, 12100);
+    if (pinPlaceTimer) clearTimeout(pinPlaceTimer);
+    const scheduleHide = () => {
+      pinPlaceTimer = setTimeout(() => {
+        if (isDraggingMini) { scheduleHide(); return; }
+        activeTasks = activeTasks.filter(t => t.id !== "pin_place");
+      }, 15100);
+    };
+    scheduleHide();
   }
 
   function onPillLanded(fp) {
@@ -1338,7 +1362,30 @@
     });
   }
 
-  function draw() {
+  let isPaused = false;
+  let lastDrawAt = 0;
+  let lastHitSig = "";
+  let lastToolSkitAt = 0;
+
+  function isSceneCalm() {
+    const now = performance.now();
+    if (currentSkit || grabbedActor || isDraggingCauldron || isDraggingMini || chaseCursorMode) return false;
+    if (flyingPills.length || flyingTalismans.length || particles.length || floaters.length || activeTasks.length) return false;
+    if (cauldron.shockRing > 0.01 || Math.abs(cauldron.scaleY - 1) > 0.01) return false;
+    if (Math.abs(leftA.vx) > 0.08 || Math.abs(rightA.vx) > 0.08 || leftA.vy !== 0 || rightA.vy !== 0) return false;
+    if (now < leftA.bubbleEnd || now < rightA.bubbleEnd || now < leftA.animLockUntil || now < rightA.animLockUntil) return false;
+    return true;
+  }
+
+  function draw(ts) {
+    requestAnimationFrame(draw);
+    if (isPaused) return;
+    const now = ts || performance.now();
+    // Adaptive power-saving frame rate: 60fps during motion/events, ~15fps when calmly resting!
+    const minInterval = isSceneCalm() ? 66 : 15;
+    if (now - lastDrawAt < minInterval) return;
+    lastDrawAt = now;
+
     frame++;
     ctx.clearRect(0, 0, W, H);
 
@@ -1494,20 +1541,23 @@
     drawBubble(leftA);
     drawBubble(rightA);
 
-    // 9. Exact pixel hitboxes for 99% full-screen click-through!
-    const now = performance.now();
-    if (now - lastHitReport > 160) {
-      lastHitReport = now;
+    // 9. Exact pixel hitboxes for 99% full-screen click-through (only send when changed or moving!)
+    const hitNow = performance.now();
+    if (hitNow - lastHitReport > (isSceneCalm() ? 420 : 140)) {
+      lastHitReport = hitNow;
       const chH = charBaseH(), cW = cauldronW(), cH = cauldronH(), mS = miniCauldronS();
       const rects = [
-        { x: leftA.x - chH * 0.48, y: leftA.y - chH - 8, w: chH * 0.96, h: chH + 14 },
-        { x: rightA.x - chH * 0.48, y: rightA.y - chH - 8, w: chH * 0.96, h: chH + 14 },
-        { x: cauldron.x - cW * 0.56, y: cauldron.y - cH - 6, w: cW * 1.12, h: cH + 12 },
+        { x: Math.round(leftA.x - chH * 0.48), y: Math.round(leftA.y - chH - 8), w: Math.round(chH * 0.96), h: Math.round(chH + 14) },
+        { x: Math.round(rightA.x - chH * 0.48), y: Math.round(rightA.y - chH - 8), w: Math.round(chH * 0.96), h: Math.round(chH + 14) },
+        { x: Math.round(cauldron.x - cW * 0.56), y: Math.round(cauldron.y - cH - 6), w: Math.round(cW * 1.12), h: Math.round(cH + 12) },
       ];
-      activeTasks.forEach(t => rects.push({ x: t.x - mS * 0.7, y: t.y - mS * 0.7, w: mS * 1.4, h: mS * 1.4 }));
-      postHost({ cmd: "hitBoxes", rects });
+      activeTasks.forEach(t => rects.push({ x: Math.round(t.x - mS * 0.7), y: Math.round(t.y - mS * 0.7), w: Math.round(mS * 1.4), h: Math.round(mS * 1.4) }));
+      const sig = rects.map(r => `${r.x},${r.y},${r.w},${r.h}`).join("|");
+      if (sig !== lastHitSig) {
+        lastHitSig = sig;
+        postHost({ cmd: "hitBoxes", rects });
+      }
     }
-    requestAnimationFrame(draw);
   }
 
   // ==================== Completely Decoupled Full-Screen Dragging (All 4 Objects!) ====================
@@ -1684,8 +1734,11 @@
 
   // ==================== Public Hooks Called by Swift ====================
   window.PetEngine = {
-    initState({ w, h, cx, cy, lx, ly, rx, ry, mx, my, leftChar, rightChar, leftOutfit, rightOutfit, scaleMode, pace }) {
+    initState({ w, h, cx, cy, lx, ly, rx, ry, mx, my, leftChar, rightChar, leftOutfit, rightOutfit, scaleMode, pace, roam, chase, sound }) {
       paceMode = pace === "lively" ? "lively" : "focus";
+      if (typeof roam === "boolean") roamMode = roam;
+      if (typeof chase === "boolean") chaseCursorMode = chase;
+      if (typeof sound === "boolean") soundOn = sound;
       nextAutoSkitAt = performance.now() + (paceMode === "lively" ? 12000 : 90000);
       setScaleMode(scaleMode || "large");
       resizeCanvas(w, h);
@@ -1699,14 +1752,23 @@
       leftA.y = leftA.homeY = Math.max(70, Math.min(H - 16, Number(ly ?? cauldron.y)));
       rightA.x = rightA.homeX = Math.max(40, Math.min(W - 40, Number(rx ?? cauldron.x + 64)));
       rightA.y = rightA.homeY = Math.max(70, Math.min(H - 16, Number(ry ?? cauldron.y)));
+      lastHitSig = "";
       say(leftA, `🍼 大丹炉、小丹炉、双娃全部都能单独满屏拖~`, 3500, "#f59e0b");
     },
-    onResize({ w, h }) { resizeCanvas(w, h); },
+    onResize({ w, h }) { resizeCanvas(w, h); clampAllToBounds(); lastHitSig = ""; },
+    onGlobalCursor({ x, y }) {
+      if (Math.hypot(x - lastCursorX, y - lastCursorY) > 1.5) {
+        lastCursorX = x; lastCursorY = y;
+        lastCursorMoveAt = performance.now();
+      }
+    },
+    setPaused({ paused }) { isPaused = !!paused; },
     resetPos({ cx, cy, lx, ly, rx, ry, mx, my }) {
       cauldron.x = Number(cx); cauldron.y = Number(cy);
       miniAnchor.x = Number(mx ?? 279); miniAnchor.y = Number(my ?? 360);
       leftA.x = leftA.homeX = Number(lx); leftA.y = leftA.homeY = Number(ly);
       rightA.x = rightA.homeX = Number(rx); rightA.y = rightA.homeY = Number(ry);
+      lastHitSig = "";
     },
     setActors({ leftChar, rightChar, leftOutfit, rightOutfit }) {
       leftA.charKey = leftChar; leftA.outfit = Number(leftOutfit || 0);
@@ -1721,15 +1783,25 @@
       say(rightA, `✨ ${CHAR_NAMES[rightChar]}（第${rightA.outfit + 1}套）来了！`, 2400, "#38bdf8");
       sfxPill();
     },
-    setScale({ mode }) { setScaleMode(mode); },
+    setScale({ mode }) { setScaleMode(mode); lastHitSig = ""; },
     onTasks({ tasks }) { updateTaskSlots(tasks); },
     onAgyEvent(ev) {
       if (!ev || !ev.type) return;
-      if (ev.type === "decree") startSkit("sword_duo", 180, {}, false);
-      else if (ev.type === "tool") {
+      const now = performance.now();
+      if (ev.type === "decree") {
+        // Don't interrupt an interactive skit or spam restart within 5s
+        if (!currentSkit || (!currentSkit.isInteractive && now - lastToolSkitAt > 5000)) {
+          lastToolSkitAt = now;
+          startSkit("sword_duo", 180, {}, false);
+        }
+      } else if (ev.type === "tool") {
         isWorking = true;
-        if (ev.kind === "woodfish") startSkit("woodfish", 180, {}, false);
-        else if (ev.kind === "read") startSkit("dragon_ride", 200, {}, false);
+        // Cooldown prevents jittery constant skit restarts when AI calls 10 tools in a row!
+        if (!currentSkit && now - lastToolSkitAt > 6500) {
+          lastToolSkitAt = now;
+          if (ev.kind === "woodfish") startSkit("woodfish", 180, {}, false);
+          else if (ev.kind === "read") startSkit("dragon_ride", 200, {}, false);
+        }
       } else if (ev.type === "pill") launchPillFromMini(ev.convId || "", false);
       else if (ev.type === "boom") launchPillFromMini(ev.convId || "", true);
     },

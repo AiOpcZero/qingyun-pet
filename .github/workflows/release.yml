@@ -33,10 +33,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Compile shared HTML stage & build Windows x64 binary
+      - name: Compile shared HTML stage & build Windows x64 binary (self-contained, zero .NET install needed)
         run: |
           python macos/build_macos.py --html-only windows/pet_main.html
-          dotnet publish windows/QingyunPet.csproj -c Release -r win-x64 --self-contained false -o dist/QingyunPet-Windows-x64
+          dotnet publish windows/QingyunPet.csproj -c Release -r win-x64 --self-contained true -o dist/QingyunPet-Windows-x64
           Compress-Archive -Path dist/QingyunPet-Windows-x64/* -DestinationPath QingyunPet-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:

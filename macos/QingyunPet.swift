@@ -191,6 +191,7 @@ final class UniversalAiMonitor {
 
     var pillsCount: Int = 0
     var boomsCount: Int = 0
+    private var statsDayKey: String = ""
     private var convTitles: [String: String] = [:]
     private var activeTasksMap: [String: (title: String, lastActive: TimeInterval, timeout: TimeInterval)] = [:]
     private var prevAgyRunning: Set<String> = []
@@ -198,6 +199,37 @@ final class UniversalAiMonitor {
     var onEvent: (([String: Any]) -> Void)?
     var onStats: (([String: Any]) -> Void)?
     var onTasks: (([[String: Any]]) -> Void)?
+
+    private static func todayKey() -> String {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: Date())
+    }
+
+    private func loadDailyStats() {
+        let day = UniversalAiMonitor.todayKey()
+        statsDayKey = day
+        if UserDefaults.standard.string(forKey: "v5_statsDay") == day {
+            pillsCount = UserDefaults.standard.integer(forKey: "v5_pillsCount")
+            boomsCount = UserDefaults.standard.integer(forKey: "v5_boomsCount")
+        } else {
+            pillsCount = 0; boomsCount = 0
+            UserDefaults.standard.set(day, forKey: "v5_statsDay")
+            UserDefaults.standard.set(0, forKey: "v5_pillsCount")
+            UserDefaults.standard.set(0, forKey: "v5_boomsCount")
+        }
+    }
+
+    private func saveDailyStats() {
+        let day = UniversalAiMonitor.todayKey()
+        if day != statsDayKey {
+            statsDayKey = day
+            pillsCount = 0; boomsCount = 0
+        }
+        UserDefaults.standard.set(day, forKey: "v5_statsDay")
+        UserDefaults.standard.set(pillsCount, forKey: "v5_pillsCount")
+        UserDefaults.standard.set(boomsCount, forKey: "v5_boomsCount")
+    }
 
     init() {
         agyBrainDir = home.appendingPathComponent(".gemini/antigravity/brain")
@@ -212,6 +244,7 @@ final class UniversalAiMonitor {
             appSup.appendingPathComponent("Cursor/User/globalStorage/rooveterinaryinc.roo-cline/tasks"),
             appSup.appendingPathComponent("Trae/User/globalStorage/saoudrizwan.claude-dev/tasks"),
         ]
+        loadDailyStats()
     }
 
     func start() {
@@ -536,9 +569,10 @@ final class UniversalAiMonitor {
     }
 
     func emitStats() {
+        saveDailyStats()
+        let p = self.pillsCount, b = self.boomsCount
         DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.onStats?(["pills": self.pillsCount, "booms": self.boomsCount])
+            self?.onStats?(["pills": p, "booms": b])
         }
     }
 
@@ -574,6 +608,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var mouseTrackerTimer: Timer?
     private var screenWatchTimer: Timer?
     private var lastScreenFrame: NSRect = .zero
+    private var lastPushedCursor: CGPoint = .zero
+    private var cursorPushTick: Int = 0
+    private var launchAtLoginOn = false
 
     private var miPillBoom = NSMenuItem(title: "✨ 成丹 0 炉  |  💥 炸炉 0 次", action: nil, keyEquivalent: "")
     private var leftCharItems: [String: NSMenuItem] = [:]
@@ -586,7 +623,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var miChase: NSMenuItem!
     private var miLock: NSMenuItem!
     private var miSound: NSMenuItem!
+    private var miAutoStart: NSMenuItem!
     private var miHide: NSMenuItem!
+
+    private var launchAgentURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/com.qingyunzong.pet.plist")
+    }
 
     static let charCatalog: [(String, String)] = [
         ("c1_motong",  "1号 · 痞萌魔童（坏笑小虎牙）"),
@@ -598,6 +641,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance guard: prevent duplicate overlapping pets when double-clicked twice!
+        let myPid = ProcessInfo.processInfo.processIdentifier
+        let myBid = Bundle.main.bundleIdentifier
+        let others = NSWorkspace.shared.runningApplications.filter { app in
+            if app.processIdentifier == myPid { return false }
+            if let bid = myBid, app.bundleIdentifier == bid { return true }
+            return app.executableURL?.lastPathComponent == "QingyunPet"
+        }
+        if !others.isEmpty {
+            NSApp.terminate(nil)
+            return
+        }
+
         NSApp.setActivationPolicy(.accessory)
 
         leftChar = UserDefaults.standard.string(forKey: "v4_leftChar") ?? "c1_motong"
@@ -606,6 +662,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         rightOutfit = UserDefaults.standard.integer(forKey: "v4_rightOutfit")
         scaleMode = UserDefaults.standard.string(forKey: "v5_scaleMode") ?? "large"
         paceMode = UserDefaults.standard.string(forKey: "v5_paceMode") ?? "focus"
+        if UserDefaults.standard.object(forKey: "v5_roamOn") != nil {
+            roamOn = UserDefaults.standard.bool(forKey: "v5_roamOn")
+        }
+        chaseCursorOn = UserDefaults.standard.bool(forKey: "v5_chaseOn")
+        soundOn = UserDefaults.standard.bool(forKey: "v5_soundOn")
+        isClickThroughLocked = UserDefaults.standard.bool(forKey: "v5_lockOn")
+        launchAtLoginOn = FileManager.default.fileExists(atPath: launchAgentURL.path)
 
         setupFullScreenWindow()
         setupStatusBar()
@@ -768,16 +831,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(NSMenuItem.separator())
 
         miRoam = NSMenuItem(title: "🚶 全屏自由溜达巡山", action: #selector(toggleRoam), keyEquivalent: "")
-        miRoam.state = .on; menu.addItem(miRoam)
+        miRoam.state = roamOn ? .on : .off; menu.addItem(miRoam)
 
         miChase = NSMenuItem(title: "🖱️ 开启追鼠标急刹车", action: #selector(toggleChase), keyEquivalent: "")
-        miChase.state = .off; menu.addItem(miChase)
+        miChase.state = chaseCursorOn ? .on : .off; menu.addItem(miChase)
 
         miLock = NSMenuItem(title: "锁定防误触（全屏 100% 鼠标穿透）", action: #selector(toggleLock), keyEquivalent: "")
-        miLock.state = .off; menu.addItem(miLock)
+        miLock.state = isClickThroughLocked ? .on : .off; menu.addItem(miLock)
 
         miSound = NSMenuItem(title: "开启软萌音效", action: #selector(toggleSound), keyEquivalent: "")
-        miSound.state = .off; menu.addItem(miSound)
+        miSound.state = soundOn ? .on : .off; menu.addItem(miSound)
+
+        miAutoStart = NSMenuItem(title: "🚀 开机自动启动", action: #selector(toggleAutoStart), keyEquivalent: "")
+        miAutoStart.state = launchAtLoginOn ? .on : .off; menu.addItem(miAutoStart)
 
         miHide = NSMenuItem(title: "暂时隐身", action: #selector(toggleHideAll), keyEquivalent: "")
         menu.addItem(miHide)
@@ -792,22 +858,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func setupSmartHitTestTimer() {
         mouseTrackerTimer = Timer.scheduledTimer(withTimeInterval: 0.045, repeats: true) { [weak self] _ in
             guard let self = self, !self.isHiddenAll else { return }
-            if self.isClickThroughLocked {
-                if !self.mainWin.ignoresMouseEvents { self.mainWin.ignoresMouseEvents = true }
-                return
-            }
             let pt = NSEvent.mouseLocation
             let f = self.mainWin.frame
-            guard f.contains(pt) else {
+            let insideScreen = f.contains(pt)
+
+            if insideScreen {
+                let localX = pt.x - f.origin.x
+                let localY = f.height - (pt.y - f.origin.y)
+                let p = CGPoint(x: localX, y: localY)
+
+                // Forward global cursor coordinates into transparent WebView so chase-cursor & hotpot catch work even with 99% click-through!
+                self.cursorPushTick += 1
+                let moved = hypot(p.x - self.lastPushedCursor.x, p.y - self.lastPushedCursor.y) > 2.5
+                let shouldPush = self.chaseCursorOn ? moved : (moved && self.cursorPushTick % 4 == 0)
+                if shouldPush {
+                    self.lastPushedCursor = p
+                    self.sendToMainJS("window.PetEngine && window.PetEngine.onGlobalCursor", payload: [
+                        "x": Int(p.x), "y": Int(p.y)
+                    ])
+                }
+
+                if self.isClickThroughLocked {
+                    if !self.mainWin.ignoresMouseEvents { self.mainWin.ignoresMouseEvents = true }
+                    return
+                }
+                let inside = self.hitBoxes.contains { $0.contains(p) }
+                if self.mainWin.ignoresMouseEvents == inside {
+                    self.mainWin.ignoresMouseEvents = !inside
+                }
+            } else {
                 if !self.mainWin.ignoresMouseEvents { self.mainWin.ignoresMouseEvents = true }
-                return
-            }
-            let localX = pt.x - f.origin.x
-            let localY = f.height - (pt.y - f.origin.y)
-            let p = CGPoint(x: localX, y: localY)
-            let inside = self.hitBoxes.contains { $0.contains(p) }
-            if self.mainWin.ignoresMouseEvents == inside {
-                self.mainWin.ignoresMouseEvents = !inside
             }
         }
     }
@@ -857,7 +937,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 "w": Int(sf.width), "h": Int(sf.height),
                 "cx": cx, "cy": cy, "lx": lx, "ly": ly, "rx": rx, "ry": ry, "mx": mx, "my": my,
                 "leftChar": leftChar, "rightChar": rightChar,
-                "leftOutfit": leftOutfit, "rightOutfit": rightOutfit, "scaleMode": scaleMode, "pace": paceMode,
+                "leftOutfit": leftOutfit, "rightOutfit": rightOutfit,
+                "scaleMode": scaleMode, "pace": paceMode,
+                "roam": roamOn, "chase": chaseCursorOn, "sound": soundOn,
             ])
         default:
             break
@@ -952,26 +1034,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     @objc private func toggleRoam() {
         roamOn.toggle(); miRoam.state = roamOn ? .on : .off
+        UserDefaults.standard.set(roamOn, forKey: "v5_roamOn")
         sendToMainJS("window.PetEngine && window.PetEngine.setRoam", payload: ["on": roamOn])
     }
 
     @objc private func toggleChase() {
         chaseCursorOn.toggle(); miChase.state = chaseCursorOn ? .on : .off
+        UserDefaults.standard.set(chaseCursorOn, forKey: "v5_chaseOn")
         sendToMainJS("window.PetEngine && window.PetEngine.setChaseCursor", payload: ["on": chaseCursorOn])
     }
 
     @objc private func toggleLock() {
         isClickThroughLocked.toggle(); miLock.state = isClickThroughLocked ? .on : .off
+        UserDefaults.standard.set(isClickThroughLocked, forKey: "v5_lockOn")
         mainWin.ignoresMouseEvents = isClickThroughLocked
     }
 
     @objc private func toggleSound() {
         soundOn.toggle(); miSound.state = soundOn ? .on : .off
+        UserDefaults.standard.set(soundOn, forKey: "v5_soundOn")
         sendToMainJS("window.PetEngine && window.PetEngine.setSound", payload: ["on": soundOn])
+    }
+
+    @objc private func toggleAutoStart() {
+        let fm = FileManager.default
+        if launchAtLoginOn {
+            try? fm.removeItem(at: launchAgentURL)
+            launchAtLoginOn = false
+        } else {
+            let exePath = Bundle.main.executablePath ?? CommandLine.arguments[0]
+            let dir = launchAgentURL.deletingLastPathComponent()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let plist: [String: Any] = [
+                "Label": "com.qingyunzong.pet",
+                "ProgramArguments": [exePath],
+                "RunAtLoad": true,
+                "KeepAlive": false,
+            ]
+            if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+                try? data.write(to: launchAgentURL)
+                launchAtLoginOn = true
+            }
+        }
+        miAutoStart.state = launchAtLoginOn ? .on : .off
     }
 
     @objc private func toggleHideAll() {
         isHiddenAll.toggle(); miHide.state = isHiddenAll ? .on : .off
+        sendToMainJS("window.PetEngine && window.PetEngine.setPaused", payload: ["paused": isHiddenAll])
         if isHiddenAll { mainWin.orderOut(nil) } else { mainWin.orderFrontRegardless() }
     }
 
