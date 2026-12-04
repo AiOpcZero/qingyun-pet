@@ -2760,9 +2760,9 @@
         tCtx.beginPath(); tCtx.arc(ex, ey, Math.max(0.8, er), 0, Math.PI * 2); tCtx.fill();
       }
 
-      // Chest golden star-orb gentle breath glow (y ≈ 70% from top)
+      // Chest golden star-orb gentle breath glow (y ≈ 73% from top on mega-head)
       const orbPulse = 0.5 + 0.5 * Math.sin(tSec * 3.4 + phaseOff + 0.8);
-      const orbY = topY + drawH * 0.70;
+      const orbY = topY + drawH * 0.73;
       const orbR = w * (0.19 + 0.03 * orbPulse);
       const og = tCtx.createRadialGradient(0, orbY, 1, 0, orbY, orbR);
       og.addColorStop(0, `rgba(255, 248, 200, ${0.28 + 0.16 * orbPulse})`);
@@ -2888,10 +2888,10 @@
         tCtx.beginPath(); tCtx.arc(bx - br * 0.32, by - br * 0.32, br * 0.28, 0, Math.PI * 2); tCtx.fill();
       }
     } else if (charKey === "c18_baoya") {
-      // Jade Lotus Lantern: warm golden lotus candle flicker (y ≈ 65%), golden stamen crown (y ≈ 11%) & orbiting lotus petals
+      // Jade Lotus Lantern: warm golden lotus candle flicker (y ≈ 71%), golden stamen crown (y ≈ 11%) & orbiting lotus petals
       tCtx.globalCompositeOperation = "lighter";
       const lp = 0.5 + 0.5 * Math.sin(tSec * 3.2 + phaseOff);
-      const candleY = topY + drawH * 0.65;
+      const candleY = topY + drawH * 0.71;
       const lg = tCtx.createRadialGradient(w * 0.01, candleY, 1, w * 0.01, candleY, w * 0.34);
       lg.addColorStop(0, `rgba(255, 251, 210, ${0.38 + 0.20 * lp})`);
       lg.addColorStop(0.50, `rgba(253, 224, 71, ${0.20 + 0.12 * lp})`);
@@ -2926,15 +2926,15 @@
         tCtx.restore();
       }
     } else if (charKey === "c20_jiwo") {
-      // Century Ginseng Spirit: jade-gold pearl pulse (y ≈ 68%), glowing ruby berries (x ≈ +0.16w, y ≈ 6%) & emerald leaf glints
+      // Century Ginseng Spirit: jade-gold pearl pulse (y ≈ 74%), glowing ruby berries & emerald leaf glints
       tCtx.globalCompositeOperation = "lighter";
       const jp = 0.5 + 0.5 * Math.sin(tSec * 3.3 + phaseOff);
-      const jg = tCtx.createRadialGradient(0, topY + drawH * 0.68, 2, 0, topY + drawH * 0.68, w * 0.28);
+      const jg = tCtx.createRadialGradient(0, topY + drawH * 0.74, 2, 0, topY + drawH * 0.74, w * 0.28);
       jg.addColorStop(0, `rgba(220, 252, 231, ${0.28 + 0.16 * jp})`);
       jg.addColorStop(0.55, `rgba(250, 204, 21, ${0.18 + 0.10 * jp})`);
       jg.addColorStop(1, "rgba(74, 222, 128, 0)");
       tCtx.fillStyle = jg;
-      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.68, w * 0.28, 0, Math.PI * 2); tCtx.fill();
+      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.74, w * 0.28, 0, Math.PI * 2); tCtx.fill();
       // Ruby spirit berries & emerald crystal leaves glints
       drawStarGlint(tCtx, w * 0.16, topY + drawH * 0.06, w * (0.050 + 0.025 * jp), "#fda4af", 0.42 + 0.50 * jp);
       drawStarGlint(tCtx, -w * 0.34, topY + drawH * 0.15, w * (0.042 + 0.020 * (1 - jp)), "#86efac", 0.32 + 0.48 * (1 - jp));
@@ -2951,7 +2951,7 @@
       // SSR Dragon: shimmering golden divine halo + orbiting stardust glints + luminous moon-pearl + celestial mist
       tCtx.globalCompositeOperation = "lighter";
       const hp = 0.5 + 0.5 * Math.sin(tSec * 3.2 + phaseOff);
-      const haloX = w * 0.04, haloY = topY + drawH * 0.075;
+      const haloX = 0, haloY = topY + drawH * 0.08;
       const hg = tCtx.createRadialGradient(haloX, haloY, 2, haloX, haloY, w * 0.30);
       hg.addColorStop(0, `rgba(254, 249, 195, ${0.34 + 0.18 * hp})`);
       hg.addColorStop(0.6, `rgba(232, 121, 249, ${0.16 + 0.10 * hp})`);
@@ -2966,20 +2966,20 @@
         drawStarGlint(tCtx, sx, sy, w * 0.056, oi % 2 === 0 ? "#fef08a" : "#f5d0fe", 0.55 + 0.35 * Math.sin(ang));
       }
 
-      const pearlY = topY + drawH * 0.68;
-      const pg = tCtx.createRadialGradient(w * 0.05, pearlY, 1, w * 0.05, pearlY, w * 0.24);
+      const pearlY = topY + drawH * 0.75;
+      const pg = tCtx.createRadialGradient(0, pearlY, 1, 0, pearlY, w * 0.24);
       pg.addColorStop(0, `rgba(255, 255, 255, ${0.26 + 0.16 * hp})`);
       pg.addColorStop(0.6, `rgba(216, 180, 254, ${0.16 + 0.08 * hp})`);
       pg.addColorStop(1, "rgba(216, 180, 254, 0)");
       tCtx.fillStyle = pg;
-      tCtx.beginPath(); tCtx.arc(w * 0.05, pearlY, w * 0.24, 0, Math.PI * 2); tCtx.fill();
+      tCtx.beginPath(); tCtx.arc(0, pearlY, w * 0.24, 0, Math.PI * 2); tCtx.fill();
     } else if (charKey === "s2_daotong") {
-      // Warm rising steam wisps from his fluffy steamed bun (y ≈ 54%) + white-jade waist clasp glint
+      // Warm rising steam wisps from his fluffy steamed bun (y ≈ 64%) + white-jade waist clasp glint
       for (let si = 0; si < 3; si++) {
         const sp = (tSec * 0.45 + si * 0.33 + phaseOff * 0.2) % 1;
         const sa = Math.sin(sp * Math.PI) * 0.42;
         const sx = (si - 1) * w * 0.11 + Math.sin(sp * 5 + si) * w * 0.05;
-        const sy = topY + drawH * (0.52 - sp * 0.14);
+        const sy = topY + drawH * (0.63 - sp * 0.14);
         tCtx.fillStyle = `rgba(255, 255, 255, ${sa})`;
         tCtx.beginPath(); tCtx.arc(sx, sy, Math.max(1.5, w * (0.042 + sp * 0.025)), 0, Math.PI * 2); tCtx.fill();
       }
@@ -3002,8 +3002,8 @@
       // Sparkling caramelized candied hawthorn glaze + twinkling twin golden hair-bells
       tCtx.globalCompositeOperation = "lighter";
       const bp = 0.5 + 0.5 * Math.sin(tSec * 3.6 + phaseOff);
-      drawStarGlint(tCtx, w * 0.18, topY + drawH * 0.48, w * (0.052 + 0.028 * bp), "#fff1f2", 0.40 + 0.52 * bp);
-      drawStarGlint(tCtx, w * 0.08, topY + drawH * 0.56, w * (0.044 + 0.022 * (1 - bp)), "#fde047", 0.32 + 0.48 * (1 - bp));
+      drawStarGlint(tCtx, w * 0.18, topY + drawH * 0.58, w * (0.052 + 0.028 * bp), "#fff1f2", 0.40 + 0.52 * bp);
+      drawStarGlint(tCtx, w * 0.08, topY + drawH * 0.65, w * (0.044 + 0.022 * (1 - bp)), "#fde047", 0.32 + 0.48 * (1 - bp));
       drawStarGlint(tCtx, -w * 0.36, topY + drawH * 0.19, w * 0.040, "#fef08a", 0.25 + 0.45 * bp);
       drawStarGlint(tCtx, w * 0.38, topY + drawH * 0.19, w * 0.040, "#fef08a", 0.25 + 0.45 * (1 - bp));
     } else if (charKey === "s2_jianxiu") {
@@ -3030,35 +3030,35 @@
       tCtx.fillStyle = wg;
       tCtx.beginPath(); tCtx.arc(w * 0.08, topY + drawH * 0.65, w * 0.26, 0, Math.PI * 2); tCtx.fill();
     } else if (charKey === "s2_zhangfang") {
-      // Gleaming solid gold yuanbao metallic sparkles + lucky gold glint!
+      // Gleaming solid gold yuanbao metallic sparkles + lucky gold glint (y ≈ 59% on mega-head)
       tCtx.globalCompositeOperation = "lighter";
       const gp = 0.5 + 0.5 * Math.sin(tSec * 3.8 + phaseOff);
-      const yg = tCtx.createRadialGradient(0, topY + drawH * 0.64, 2, 0, topY + drawH * 0.64, w * 0.32);
+      const yg = tCtx.createRadialGradient(0, topY + drawH * 0.59, 2, 0, topY + drawH * 0.59, w * 0.32);
       yg.addColorStop(0, `rgba(254, 249, 195, ${0.30 + 0.18 * gp})`);
       yg.addColorStop(0.55, `rgba(251, 191, 36, ${0.16 + 0.10 * gp})`);
       yg.addColorStop(1, "rgba(245, 158, 11, 0)");
       tCtx.fillStyle = yg;
-      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.64, w * 0.32, 0, Math.PI * 2); tCtx.fill();
-      drawStarGlint(tCtx, -w * 0.14, topY + drawH * 0.60, w * (0.052 + 0.028 * gp), "#fef08a", 0.45 + 0.50 * gp);
-      drawStarGlint(tCtx, w * 0.16, topY + drawH * 0.65, w * (0.046 + 0.024 * (1 - gp)), "#ffffff", 0.40 + 0.50 * (1 - gp));
+      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.59, w * 0.32, 0, Math.PI * 2); tCtx.fill();
+      drawStarGlint(tCtx, -w * 0.14, topY + drawH * 0.56, w * (0.052 + 0.028 * gp), "#fef08a", 0.45 + 0.50 * gp);
+      drawStarGlint(tCtx, w * 0.16, topY + drawH * 0.61, w * (0.046 + 0.024 * (1 - gp)), "#ffffff", 0.40 + 0.50 * (1 - gp));
     } else if (charKey === SECRET_KEY_S2) {
       // Series 2 SSR Celestial Dragon Child: floating gold halo + glowing miniature gold dragon shimmer + starry cape glints!
       tCtx.globalCompositeOperation = "lighter";
       const hp = 0.5 + 0.5 * Math.sin(tSec * 3.2 + phaseOff);
-      const haloY = topY + drawH * 0.055;
+      const haloY = topY + drawH * 0.07;
       const hg = tCtx.createRadialGradient(0, haloY, 2, 0, haloY, w * 0.28);
       hg.addColorStop(0, `rgba(254, 249, 195, ${0.34 + 0.18 * hp})`);
       hg.addColorStop(0.6, `rgba(232, 121, 249, ${0.14 + 0.10 * hp})`);
       hg.addColorStop(1, "rgba(232, 121, 249, 0)");
       tCtx.fillStyle = hg;
       tCtx.beginPath(); tCtx.arc(0, haloY, w * 0.28, 0, Math.PI * 2); tCtx.fill();
-      // Glowing miniature gold dragon in his embrace (x ≈ +0.10w, y ≈ 56%)
-      const dg = tCtx.createRadialGradient(w * 0.10, topY + drawH * 0.56, 2, w * 0.10, topY + drawH * 0.56, w * 0.30);
+      // Glowing miniature gold dragon in his embrace (x ≈ +0.08w, y ≈ 64%)
+      const dg = tCtx.createRadialGradient(w * 0.08, topY + drawH * 0.64, 2, w * 0.08, topY + drawH * 0.64, w * 0.30);
       dg.addColorStop(0, `rgba(254, 249, 195, ${0.32 + 0.18 * hp})`);
       dg.addColorStop(0.6, `rgba(250, 204, 21, ${0.16 + 0.10 * hp})`);
       dg.addColorStop(1, "rgba(250, 204, 21, 0)");
       tCtx.fillStyle = dg;
-      tCtx.beginPath(); tCtx.arc(w * 0.10, topY + drawH * 0.56, w * 0.30, 0, Math.PI * 2); tCtx.fill();
+      tCtx.beginPath(); tCtx.arc(w * 0.08, topY + drawH * 0.64, w * 0.30, 0, Math.PI * 2); tCtx.fill();
       for (let oi = 0; oi < 3; oi++) {
         const ang = tSec * 2.2 + oi * ((Math.PI * 2) / 3) + phaseOff;
         drawStarGlint(tCtx, Math.cos(ang) * w * 0.22, haloY + Math.sin(ang) * drawH * 0.032, w * 0.054, oi % 2 === 0 ? "#fef08a" : "#f5d0fe", 0.55 + 0.35 * Math.sin(ang));
@@ -3304,20 +3304,20 @@
 
   // ==================== Live Goofy-Cute Facial Micro-Expression & Snack-Eating Engine ====================
   const FACE_MAP = {
-    c1_motong:    { lx: 0.382, rx: 0.618, ey: 0.468, erw: 0.068, erh: 0.031, mx: 0.500, my: 0.524, skin: [243, 210, 188] },
-    c2_maorong:   { lx: 0.392, rx: 0.620, ey: 0.415, erw: 0.068, erh: 0.034, mx: 0.510, my: 0.484, skin: [245, 223, 204] },
-    c3_niantu:    { lx: 0.402, rx: 0.618, ey: 0.442, erw: 0.064, erh: 0.034, mx: 0.510, my: 0.504, skin: [244, 220, 208] },
-    c4_laozu:     { lx: 0.418, rx: 0.675, ey: 0.422, erw: 0.070, erh: 0.044, mx: 0.550, my: 0.488, skin: [242, 229, 212] },
-    c18_baoya:    { lx: 0.395, rx: 0.625, ey: 0.402, erw: 0.072, erh: 0.036, mx: 0.510, my: 0.462, skin: [246, 226, 203] },
-    c20_jiwo:     { lx: 0.358, rx: 0.648, ey: 0.428, erw: 0.078, erh: 0.039, mx: 0.500, my: 0.488, skin: [246, 230, 211] },
-    c99_secret:   { lx: 0.445, rx: 0.678, ey: 0.388, erw: 0.064, erh: 0.033, mx: 0.555, my: 0.445, skin: [230, 215, 219] },
-    s2_daotong:   { lx: 0.355, rx: 0.655, ey: 0.348, erw: 0.088, erh: 0.032, mx: 0.505, my: 0.432, skin: [242, 207, 186] },
-    s2_laozu:     { lx: 0.345, rx: 0.665, ey: 0.348, erw: 0.088, erh: 0.034, mx: 0.505, my: 0.430, skin: [242, 207, 188] },
-    s2_shimei:    { lx: 0.375, rx: 0.640, ey: 0.292, erw: 0.080, erh: 0.030, mx: 0.505, my: 0.388, skin: [244, 205, 186] },
-    s2_jianxiu:   { lx: 0.415, rx: 0.665, ey: 0.345, eyL: 0.328, eyR: 0.362, erw: 0.072, erh: 0.028, mx: 0.515, my: 0.432, skin: [238, 198, 178] },
-    s2_chantong:  { lx: 0.365, rx: 0.655, ey: 0.298, erw: 0.075, erh: 0.025, mx: 0.510, my: 0.372, skin: [244, 208, 186], alwaysClosed: true },
-    s2_zhangfang: { lx: 0.370, rx: 0.665, ey: 0.378, erw: 0.082, erh: 0.036, mx: 0.515, my: 0.468, skin: [244, 209, 190] },
-    s2_secret:    { lx: 0.385, rx: 0.645, ey: 0.338, erw: 0.076, erh: 0.032, mx: 0.515, my: 0.412, skin: [244, 210, 194] },
+    c1_motong:    { lx: 0.340, rx: 0.650, ey: 0.505, erw: 0.080, erh: 0.036, mx: 0.500, my: 0.578, skin: [243, 214, 194] },
+    c2_maorong:   { lx: 0.385, rx: 0.635, ey: 0.468, erw: 0.068, erh: 0.035, mx: 0.510, my: 0.535, skin: [245, 224, 205] },
+    c3_niantu:    { lx: 0.385, rx: 0.635, ey: 0.408, erw: 0.068, erh: 0.038, mx: 0.510, my: 0.488, skin: [245, 221, 208] },
+    c4_laozu:     { lx: 0.385, rx: 0.645, ey: 0.440, erw: 0.072, erh: 0.040, mx: 0.515, my: 0.508, skin: [244, 232, 215] },
+    c18_baoya:    { lx: 0.380, rx: 0.630, ey: 0.465, erw: 0.072, erh: 0.038, mx: 0.505, my: 0.542, skin: [246, 226, 206] },
+    c20_jiwo:     { lx: 0.385, rx: 0.625, ey: 0.468, erw: 0.068, erh: 0.036, mx: 0.505, my: 0.535, skin: [246, 230, 212] },
+    c99_secret:   { lx: 0.385, rx: 0.635, ey: 0.480, erw: 0.072, erh: 0.038, mx: 0.510, my: 0.558, skin: [243, 224, 216] },
+    s2_daotong:   { lx: 0.340, rx: 0.665, ey: 0.425, erw: 0.088, erh: 0.038, mx: 0.505, my: 0.540, skin: [242, 207, 186] },
+    s2_laozu:     { lx: 0.345, rx: 0.655, ey: 0.442, erw: 0.088, erh: 0.042, mx: 0.500, my: 0.535, skin: [242, 207, 188] },
+    s2_shimei:    { lx: 0.360, rx: 0.645, ey: 0.380, erw: 0.082, erh: 0.034, mx: 0.505, my: 0.482, skin: [244, 205, 186] },
+    s2_jianxiu:   { lx: 0.345, rx: 0.655, ey: 0.415, erw: 0.082, erh: 0.028, mx: 0.505, my: 0.520, skin: [238, 198, 178] },
+    s2_chantong:  { lx: 0.340, rx: 0.660, ey: 0.382, erw: 0.082, erh: 0.028, mx: 0.500, my: 0.468, skin: [244, 208, 186], alwaysClosed: true },
+    s2_zhangfang: { lx: 0.345, rx: 0.640, ey: 0.342, eyL: 0.338, eyR: 0.348, erw: 0.082, erh: 0.036, mx: 0.490, my: 0.435, skin: [244, 209, 190] },
+    s2_secret:    { lx: 0.345, rx: 0.655, ey: 0.402, erw: 0.082, erh: 0.036, mx: 0.500, my: 0.495, skin: [244, 210, 194] },
   };
 
   function drawFeatheredLid(tCtx, cx, cy, rx, ry, rgb, alpha = 1) {
@@ -3540,33 +3540,34 @@
     const elev = Math.max(0, a.homeY - a.y);
     const shScale = Math.max(0.32, 1 - elev / 140);
     ctx.save();
-    ctx.globalAlpha = 0.44 * shScale;
+    ctx.globalAlpha = 0.38 * shScale;
     ctx.beginPath();
-    ctx.ellipse(a.x, a.homeY + 2, 22 * uiScale * shScale, 5 * uiScale * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(a.x, a.homeY + 1.5, 15 * uiScale * shScale, 3.6 * uiScale * shScale, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#000"; ctx.fill();
     ctx.restore();
 
-    // v2.0 Cultivation Realm Foot Aura Ring (evolves from 筑基期 -> 大乘飞升!)
+    // Compact Cultivation Realm Foot Aura Ring (delicate & snug under feet)
     const rInfo = getRealmInfo();
     if (rInfo.idx >= 1) {
-      const pulse = 0.88 + Math.sin(frame * 0.08 + (a === leftA ? 0 : 1.5)) * 0.12;
-      const rx = (26 + rInfo.idx * 2.2) * uiScale * shScale * pulse;
-      const ry = (6.8 + rInfo.idx * 0.5) * uiScale * shScale * pulse;
+      const pulse = 0.92 + Math.sin(frame * 0.08 + (a === leftA ? 0 : 1.5)) * 0.08;
+      const rx = (15 + rInfo.idx * 1.0) * uiScale * shScale * pulse;
+      const ry = (3.8 + rInfo.idx * 0.25) * uiScale * shScale * pulse;
       ctx.save();
       ctx.translate(a.x, a.homeY + 1);
       ctx.strokeStyle = rInfo.cur.col;
-      ctx.globalAlpha = (0.36 + rInfo.idx * 0.06) * shScale;
-      ctx.lineWidth = rInfo.idx >= 3 ? 2.1 : 1.5;
+      ctx.globalAlpha = (0.28 + rInfo.idx * 0.04) * shScale;
+      ctx.lineWidth = rInfo.idx >= 3 ? 1.3 : 1.0;
       ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       if (rInfo.idx >= 3) {
         ctx.strokeStyle = rInfo.idx >= 5 ? "#fde047" : "#f472b6";
-        ctx.setLineDash([5, 5]);
-        ctx.lineDashOffset = -frame * 0.45;
-        ctx.beginPath(); ctx.ellipse(0, 0, rx * 1.24, ry * 1.24, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3.5, 4]);
+        ctx.lineDashOffset = -frame * 0.40;
+        ctx.beginPath(); ctx.ellipse(0, 0, rx * 1.18, ry * 1.18, 0, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.restore();
       if (rInfo.idx >= 4 && frame % 28 === (a === leftA ? 0 : 14) && !isSceneCalm()) {
-        spawnParticles(a.x + (Math.random() - 0.5) * 24, a.y - 8, rInfo.cur.col, 1, "spark");
+        spawnParticles(a.x + (Math.random() - 0.5) * 18, a.y - 6, rInfo.cur.col, 1, "spark");
       }
     }
 
