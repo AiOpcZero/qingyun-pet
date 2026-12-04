@@ -13,21 +13,52 @@ ASSETS_DIR = ROOT / "assets"
 CORE_HTML = ROOT / "core" / "pet_stage.html"
 SWIFT_SRC = ROOT / "macos" / "QingyunPet.swift"
 
-CHAR_KEYS = ["c1_motong", "c2_maorong", "c3_niantu", "c4_laozu", "c18_baoya", "c20_jiwo"]
+CHAR_KEYS = [
+    "c1_motong", "c2_maorong", "c3_niantu", "c4_laozu", "c18_baoya", "c20_jiwo", "c99_secret",
+    "s2_daotong", "s2_laozu", "s2_shimei", "s2_jianxiu", "s2_chantong", "s2_zhangfang", "s2_secret",
+]
 FRAME_NAMES = ["idle", "walkA", "walkB", "sideA", "sideB", "cheer", "sit"]
 PROP_NAMES = [
     "cauldron_3d", "cauldron_boom_3d", "ride_sword_3d",
     "mini_dragon_3d", "milk_bottle_3d", "radish_3d", "umbrella_3d",
 ]
-ASSET_NAMES = [f"{ck}_{fn}" for ck in CHAR_KEYS for fn in FRAME_NAMES] + PROP_NAMES
+MANOR_NAMES = [
+    "plot_secret",
+]
+MOUNTAIN_ASSETS_DIR = ROOT / "assets" / "mountain"
+MOUNTAIN_ASSET_NAMES = [
+    "interior_bare_shell", "interior_renovated_shell",
+    "furn_wall_scroll", "furn_rug", "furn_bed", "furn_shelf",
+    "furn_desk", "furn_cauldron", "furn_tea", "furn_pet_nest", "furn_lantern",
+]
 
 def compile_stage_html(out_path: Path):
     html = CORE_HTML.read_text("utf-8")
-    for name in ASSET_NAMES:
+    for ck in CHAR_KEYS:
+        p = ASSETS_DIR / "chars" / f"{ck}.webp"
+        if p.exists():
+            uri = "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+            html = html.replace(f"__URI_char_{ck}__", uri)
+        for fn in FRAME_NAMES:
+            fp = ASSETS_DIR / f"{ck}_{fn}.png"
+            if fp.exists():
+                uri = "data:image/png;base64," + base64.b64encode(fp.read_bytes()).decode("ascii")
+                html = html.replace(f"__URI_{ck}_{fn}__", uri)
+    for name in PROP_NAMES:
         p = ASSETS_DIR / f"{name}.png"
-        assert p.exists(), f"Missing asset {p}"
+        assert p.exists(), f"Missing prop asset {p}"
         uri = "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
         html = html.replace(f"__URI_{name}__", uri)
+    for mname in MANOR_NAMES:
+        p = ASSETS_DIR / "manor" / f"{mname}.webp"
+        if p.exists() and f"__URI_manor_{mname}__" in html:
+            uri = "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+            html = html.replace(f"__URI_manor_{mname}__", uri)
+    for mname in MOUNTAIN_ASSET_NAMES:
+        p = MOUNTAIN_ASSETS_DIR / f"{mname}.webp"
+        if p.exists() and f"__URI_mnt_{mname}__" in html:
+            uri = "data:image/webp;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+            html = html.replace(f"__URI_mnt_{mname}__", uri)
     assert "__URI_" not in html, "Unresolved asset placeholder"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, "utf-8")
@@ -57,12 +88,16 @@ def build_macos_app(out_app: Path, arch: str = "native"):
   <key>CFBundleName</key><string>青云宗AI修仙桌宠</string>
   <key>CFBundleDisplayName</key><string>青云宗AI修仙桌宠</string>
   <key>CFBundleIdentifier</key><string>com.qingyunzong.pet</string>
-  <key>CFBundleVersion</key><string>1.0.0</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
+  <key>CFBundleVersion</key><string>4.0.0</string>
+  <key>CFBundleShortVersionString</key><string>4.0.0</string>
   <key>CFBundleExecutable</key><string>QingyunPet</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
 </dict>
 </plist>
 """
@@ -87,7 +122,7 @@ def build_macos_app(out_app: Path, arch: str = "native"):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(Path.home() / "Downloads" / "V5_青云宗全模型通用桌宠.app"))
+    ap.add_argument("--out", default=str(Path.home() / "Downloads" / "V8_青云宗AI修仙桌宠.app"))
     ap.add_argument("--arch", choices=["native", "universal"], default="universal")
     ap.add_argument("--html-only", default="")
     args = ap.parse_args()

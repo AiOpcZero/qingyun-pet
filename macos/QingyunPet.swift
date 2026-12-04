@@ -1,11 +1,13 @@
 import Cocoa
+import CoreGraphics
 import WebKit
 import SQLite3
 import Darwin
 
 // ==================== Full-Screen Transparent Borderless Overlay Window ====================
 final class PetOverlayWindow: NSWindow {
-    override var canBecomeKey: Bool { false }
+    var allowKeyWindow = false
+    override var canBecomeKey: Bool { allowKeyWindow }
     override var canBecomeMain: Bool { false }
 
     init(frame: NSRect) {
@@ -39,7 +41,7 @@ final class LocalHttpBridge {
     private let port: UInt16 = 27182
     private let queue = DispatchQueue(label: "qingyun.http.bridge", qos: .utility)
 
-    var onRemoteEvent: ((_ type: String, _ id: String, _ title: String) -> Void)?
+    var onRemoteEvent: ((_ type: String, _ id: String, _ title: String, _ source: String) -> Void)?
 
     func start() {
         queue.async { [weak self] in
@@ -127,9 +129,10 @@ final class LocalHttpBridge {
         var evType = ""
         var evId = "web_task"
         var evTitle = "AI 炼丹任务"
+        var evSource = "网页大模型"
 
         if pathOnly == "/health" {
-            let body = #"{"ok":true,"app":"qingyun-pet","version":"1.0.0","port":27182}"#
+            let body = #"{"ok":true,"app":"qingyun-pet","version":"4.0.0","port":27182,"localOnly":true}"#
             let resp = "HTTP/1.1 200 OK\r\n\(corsHeaders)\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
             _ = resp.withCString { send(cfd, $0, strlen($0), 0) }
             return
@@ -146,6 +149,7 @@ final class LocalHttpBridge {
                     if k == "id" && !v.isEmpty { evId = v }
                     else if k == "title" && !v.isEmpty { evTitle = v }
                     else if k == "type" && !v.isEmpty { evType = v }
+                    else if k == "source" && !v.isEmpty { evSource = v }
                 }
             }
         }
@@ -162,11 +166,12 @@ final class LocalHttpBridge {
                 if let t = obj["type"] as? String, !t.isEmpty { evType = t }
                 if let i = obj["id"] as? String, !i.isEmpty { evId = i }
                 if let ti = obj["title"] as? String, !ti.isEmpty { evTitle = ti }
+                if let sr = obj["source"] as? String, !sr.isEmpty { evSource = sr }
             }
         }
 
         if !evType.isEmpty {
-            onRemoteEvent?(evType, evId, evTitle)
+            onRemoteEvent?(evType, evId, evTitle, evSource)
         }
 
         let body = #"{"ok":true}"#
@@ -193,8 +198,20 @@ final class UniversalAiMonitor {
     var boomsCount: Int = 0
     private var statsDayKey: String = ""
     private var convTitles: [String: String] = [:]
-    private var activeTasksMap: [String: (title: String, lastActive: TimeInterval, timeout: TimeInterval)] = [:]
+    private var activeTasksMap: [String: (title: String, startedAt: TimeInterval, lastActive: TimeInterval, timeout: TimeInterval, source: String)] = [:]
     private var prevAgyRunning: Set<String> = []
+
+    private func touchTask(key: String, title: String, now: TimeInterval, timeout: TimeInterval, source: String) {
+        let start = activeTasksMap[key]?.startedAt ?? now
+        activeTasksMap[key] = (title, start, now, timeout, source)
+    }
+
+    private func finishTask(key: String, now: TimeInterval, fallbackSource: String) -> (Int, String) {
+        if let entry = activeTasksMap.removeValue(forKey: key) {
+            return (max(1, Int(now - entry.startedAt)), entry.source)
+        }
+        return (5, fallbackSource)
+    }
 
     var onEvent: (([String: Any]) -> Void)?
     var onStats: (([String: Any]) -> Void)?
@@ -260,25 +277,25 @@ final class UniversalAiMonitor {
     }
 
     // External HTTP trigger (from Chrome/Edge browser extension or CLI hook!)
-    func injectExternalEvent(type: String, id: String, title: String) {
+    func injectExternalEvent(type: String, id: String, title: String, source: String) {
         queue.async { [weak self] in
             guard let self = self else { return }
             let now = Date().timeIntervalSince1970
             let key = "ext_\(id)"
             if type == "start" || type == "cook" || type == "tool" {
-                self.activeTasksMap[key] = (title, now, 180)
-                self.emitEvent(["type": "tool", "convId": key, "kind": "cook", "title": title])
+                self.touchTask(key: key, title: title, now: now, timeout: 180, source: source)
+                self.emitEvent(["type": "tool", "convId": key, "kind": "cook", "title": title, "source": source])
                 self.publishTasks()
             } else if type == "done" || type == "pill" || type == "finish" {
-                self.activeTasksMap.removeValue(forKey: key)
+                let (dur, src) = self.finishTask(key: key, now: now, fallbackSource: source)
                 self.pillsCount += 1
-                self.emitEvent(["type": "pill", "convId": key, "title": title])
+                self.emitEvent(["type": "pill", "convId": key, "title": title, "durationSec": dur, "source": src])
                 self.emitStats()
                 self.publishTasks()
             } else if type == "error" || type == "boom" {
-                self.activeTasksMap.removeValue(forKey: key)
+                let (dur, src) = self.finishTask(key: key, now: now, fallbackSource: source)
                 self.boomsCount += 1
-                self.emitEvent(["type": "boom", "convId": key, "title": title])
+                self.emitEvent(["type": "boom", "convId": key, "title": title, "durationSec": dur, "source": src])
                 self.emitStats()
                 self.publishTasks()
             }
@@ -415,21 +432,21 @@ final class UniversalAiMonitor {
                       let rec = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
                 let rt = rec["type"] as? String ?? ""
                 if rt == "USER_INPUT" {
-                    activeTasksMap[cid] = (title, now, 50)
-                    emitEvent(["type": "decree", "convId": cid, "title": title])
+                    touchTask(key: cid, title: title, now: now, timeout: 50, source: "Antigravity")
+                    emitEvent(["type": "decree", "convId": cid, "title": title, "source": "Antigravity"])
                 } else if rt == "PLANNER_RESPONSE" {
                     let tcs = (rec["tool_calls"] as? [[String: Any]]) ?? []
                     if !tcs.isEmpty {
                         let fn = (tcs.first?["name"] as? String) ?? ""
                         let kind = ["write_file", "edit_file"].contains(fn) ? "woodfish"
                             : ["read_file", "grep_search", "search_web"].contains(fn) ? "read" : "cook"
-                        activeTasksMap[cid] = (title, now, 50)
-                        emitEvent(["type": "tool", "convId": cid, "kind": kind, "title": title])
+                        touchTask(key: cid, title: title, now: now, timeout: 50, source: "Antigravity")
+                        emitEvent(["type": "tool", "convId": cid, "kind": kind, "title": title, "source": "Antigravity"])
                     } else if let c = rec["content"] as? String, !c.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         pillsCount += 1
-                        activeTasksMap.removeValue(forKey: cid)
+                        let (dur, src) = finishTask(key: cid, now: now, fallbackSource: "Antigravity")
                         prevAgyRunning.remove(cid)
-                        emitEvent(["type": "pill", "convId": cid, "title": title])
+                        emitEvent(["type": "pill", "convId": cid, "title": title, "durationSec": dur, "source": src])
                         emitStats()
                     }
                 } else if rt == "GENERIC" {
@@ -438,8 +455,8 @@ final class UniversalAiMonitor {
                     let content = rec["content"] as? String ?? ""
                     if st == "ERROR" || !err.isEmpty || (content.contains("Command exited with code ") && !content.contains("Command exited with code 0")) {
                         boomsCount += 1
-                        activeTasksMap.removeValue(forKey: cid)
-                        emitEvent(["type": "boom", "convId": cid, "title": title])
+                        let (dur, src) = finishTask(key: cid, now: now, fallbackSource: "Antigravity")
+                        emitEvent(["type": "boom", "convId": cid, "title": title, "durationSec": dur, "source": src])
                         emitStats()
                     }
                 }
@@ -461,18 +478,18 @@ final class UniversalAiMonitor {
                       let rec = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
                 let rt = rec["type"] as? String ?? ""
                 if rt == "user" {
-                    activeTasksMap[cid] = (title, now, 60)
-                    emitEvent(["type": "decree", "convId": cid, "title": title])
+                    touchTask(key: cid, title: title, now: now, timeout: 60, source: "Claude Code")
+                    emitEvent(["type": "decree", "convId": cid, "title": title, "source": "Claude Code"])
                 } else if rt == "assistant" {
                     if let msg = rec["message"] as? [String: Any] {
                         let stopReason = msg["stop_reason"] as? String ?? ""
                         if stopReason == "tool_use" {
-                            activeTasksMap[cid] = (title, now, 60)
-                            emitEvent(["type": "tool", "convId": cid, "kind": "woodfish", "title": title])
+                            touchTask(key: cid, title: title, now: now, timeout: 60, source: "Claude Code")
+                            emitEvent(["type": "tool", "convId": cid, "kind": "woodfish", "title": title, "source": "Claude Code"])
                         } else if stopReason == "end_turn" {
                             pillsCount += 1
-                            activeTasksMap.removeValue(forKey: cid)
-                            emitEvent(["type": "pill", "convId": cid, "title": title])
+                            let (dur, src) = finishTask(key: cid, now: now, fallbackSource: "Claude Code")
+                            emitEvent(["type": "pill", "convId": cid, "title": title, "durationSec": dur, "source": src])
                             emitStats()
                         }
                     }
@@ -498,12 +515,12 @@ final class UniversalAiMonitor {
                     let role = payload["role"] as? String ?? ""
                     let ptype = payload["type"] as? String ?? ""
                     if role == "user" || ptype == "function_call" {
-                        activeTasksMap[cid] = (title, now, 60)
-                        emitEvent(["type": "tool", "convId": cid, "kind": "cook", "title": title])
+                        touchTask(key: cid, title: title, now: now, timeout: 60, source: "Codex")
+                        emitEvent(["type": "tool", "convId": cid, "kind": "cook", "title": title, "source": "Codex"])
                     } else if role == "assistant" && ptype == "message" {
                         pillsCount += 1
-                        activeTasksMap.removeValue(forKey: cid)
-                        emitEvent(["type": "pill", "convId": cid, "title": title])
+                        let (dur, src) = finishTask(key: cid, now: now, fallbackSource: "Codex")
+                        emitEvent(["type": "pill", "convId": cid, "title": title, "durationSec": dur, "source": src])
                         emitStats()
                     }
                 }
@@ -516,20 +533,21 @@ final class UniversalAiMonitor {
     private func pollIdeTasks() {
         let now = Date().timeIntervalSince1970
         for dir in ideTaskDirs {
+            let ideSrc = dir.path.contains("/Cursor/") ? "Cursor" : dir.path.contains("/Trae/") ? "Trae" : "VS Code"
             for url in recentFiles(in: dir, suffix: "api_conversation_history.json", maxDepth: 2, maxAgeSec: 1800) {
                 guard let sz = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64 else { continue }
                 let key = "ide_" + url.deletingLastPathComponent().lastPathComponent
                 let prev = ideFileSizes[url.path] ?? (sz, 0, false)
                 if sz > prev.size {
                     ideFileSizes[url.path] = (sz, now, true)
-                    activeTasksMap[key] = ("IDE 炼丹", now, 45)
-                    emitEvent(["type": "tool", "convId": key, "kind": "cook", "title": "IDE 炼丹"])
+                    touchTask(key: key, title: "\(ideSrc) 炼丹", now: now, timeout: 45, source: ideSrc)
+                    emitEvent(["type": "tool", "convId": key, "kind": "cook", "title": "\(ideSrc) 炼丹", "source": ideSrc])
                     publishTasks()
                 } else if prev.active && now - prev.lastGrow > 4.0 {
                     ideFileSizes[url.path] = (sz, prev.lastGrow, false)
-                    activeTasksMap.removeValue(forKey: key)
+                    let (dur, src) = finishTask(key: key, now: now, fallbackSource: ideSrc)
                     pillsCount += 1
-                    emitEvent(["type": "pill", "convId": key, "title": "IDE 炼丹"])
+                    emitEvent(["type": "pill", "convId": key, "title": "\(ideSrc) 炼丹", "durationSec": dur, "source": src])
                     emitStats()
                     publishTasks()
                 }
@@ -544,16 +562,16 @@ final class UniversalAiMonitor {
         for cid in finished {
             if activeTasksMap[cid] != nil {
                 let t = convTitles[cid] ?? "炼丹任务"
-                activeTasksMap.removeValue(forKey: cid)
+                let (dur, src) = finishTask(key: cid, now: now, fallbackSource: "Antigravity")
                 pillsCount += 1
-                emitEvent(["type": "pill", "convId": cid, "title": t])
+                emitEvent(["type": "pill", "convId": cid, "title": t, "durationSec": dur, "source": src])
                 emitStats()
             }
         }
         prevAgyRunning = dbRunning
         for cid in dbRunning {
             let t = convTitles[cid] ?? "AGY 炼丹"
-            activeTasksMap[cid] = (t, now, 50)
+            touchTask(key: cid, title: t, now: now, timeout: 50, source: "Antigravity")
         }
         activeTasksMap = activeTasksMap.filter { now - $0.value.lastActive < $0.value.timeout }
         publishTasks()
@@ -603,9 +621,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var rightChar = "c2_maorong"
     private var leftOutfit = 0
     private var rightOutfit = 0
+    private var unlockedChars: Set<String> = ["c1_motong", "c2_maorong", "s2_daotong", "s2_laozu"]
+    private var unlockAllOn = false
+    private var currentRealmName = "炼气期"
+    private var currentGoldPills = 0
 
     private var hitBoxes: [CGRect] = []
     private var mouseTrackerTimer: Timer?
+    private var focusHeartbeatTimer: Timer?
     private var screenWatchTimer: Timer?
     private var lastScreenFrame: NSRect = .zero
     private var lastPushedCursor: CGPoint = .zero
@@ -619,6 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var rightOutfitItems: [Int: NSMenuItem] = [:]
     private var scaleItems: [String: NSMenuItem] = [:]
     private var paceItems: [String: NSMenuItem] = [:]
+    private var miUnlockAll: NSMenuItem!
     private var miRoam: NSMenuItem!
     private var miChase: NSMenuItem!
     private var miLock: NSMenuItem!
@@ -631,13 +655,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             .appendingPathComponent("Library/LaunchAgents/com.qingyunzong.pet.plist")
     }
 
+    private var progressFileURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/QingyunPet/progress_v2.json")
+    }
+
+    private func loadProgressDict() -> [String: Any]? {
+        guard let data = try? Data(contentsOf: progressFileURL),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return obj
+    }
+
+    private func saveProgressDict(_ dict: [String: Any]) {
+        let dir = progressFileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted]) {
+            try? data.write(to: progressFileURL)
+        }
+    }
+
     static let charCatalog: [(String, String)] = [
-        ("c1_motong",  "1号 · 痞萌魔童（坏笑小虎牙）"),
-        ("c2_maorong", "2号 · 毛绒胖团子（白狐领抱奶瓶）"),
-        ("c3_niantu",  "3号 · 软陶粘土丑萌娃（抱木鱼）"),
-        ("c4_laozu",   "4号 · 三岁半白金小老祖（背巨剑）"),
-        ("c18_baoya",  "18号 · 小龅牙贪吃仓鼠师弟（啃鸡腿）"),
-        ("c20_jiwo",   "20号 · 鸡窝头翻白眼炸炉狂（举破勺）"),
+        ("c1_motong",    "【一弹】🔥 炉心小火灵（琉璃火冠毛绒）"),
+        ("c2_maorong",   "【一弹】🍄 萤光小灵菇（粉青发光菇伞）"),
+        ("c3_niantu",    "【一弹】☁️ 落雨小云团（弯月泪珠雷云）"),
+        ("c4_laozu",     "【一弹】🐋 浮空小云鲲（星海琉璃翼鳍）"),
+        ("c18_baoya",    "【一弹】🏮 玉莲小灯灵（白玉暖金莲灯）"),
+        ("c20_jiwo",     "【一弹】🍑 百年小参宝（翡翠玉叶灵果）"),
+        ("c99_secret",   "【一弹 SSR】✨ 紫霞星云小奶龙"),
+        ("s2_daotong",   "【二弹】🥟 呆萌小道童（抱大白胖馒头）"),
+        ("s2_laozu",     "【二弹】🧙 三岁半白胡子老祖（拿迷你拂尘）"),
+        ("s2_shimei",    "【二弹】🍡 贪吃小师妹（双丸子冰糖葫芦）"),
+        ("s2_jianxiu",   "【二弹】⚔️ 嗜睡小剑修（贴玉剑打瞌睡）"),
+        ("s2_chantong",  "【二弹】🥁 敲木鱼小禅童（菩提叶敲木鱼）"),
+        ("s2_zhangfang", "【二弹】💰 财迷小账房（挂算盘抱元宝）"),
+        ("s2_secret",    "【二弹 SSR】🐉 紫金瑞龙小仙童"),
     ]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -668,7 +719,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         chaseCursorOn = UserDefaults.standard.bool(forKey: "v5_chaseOn")
         soundOn = UserDefaults.standard.bool(forKey: "v5_soundOn")
         isClickThroughLocked = UserDefaults.standard.bool(forKey: "v5_lockOn")
+        unlockAllOn = UserDefaults.standard.bool(forKey: "v6_unlockAll")
         launchAtLoginOn = FileManager.default.fileExists(atPath: launchAgentURL.path)
+        if let savedProg = loadProgressDict() {
+            if let arr = savedProg["unlockedChars"] as? [String], !arr.isEmpty {
+                unlockedChars = Set(arr)
+            }
+            if let ov = savedProg["unlockAllOverride"] as? Bool {
+                unlockAllOn = ov
+            }
+        }
 
         setupFullScreenWindow()
         setupStatusBar()
@@ -685,8 +745,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         monitor.start()
 
-        httpBridge.onRemoteEvent = { [weak self] type, id, title in
-            self?.monitor.injectExternalEvent(type: type, id: id, title: title)
+        httpBridge.onRemoteEvent = { [weak self] type, id, title, source in
+            self?.monitor.injectExternalEvent(type: type, id: id, title: title, source: source)
         }
         httpBridge.start()
     }
@@ -735,30 +795,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let miPort = NSMenuItem(title: "🌐 全模型通用桥：已就绪（支持全端 + 网页插件）", action: nil, keyEquivalent: "")
         miPort.isEnabled = false
         menu.addItem(miPort)
+        let miPrivacy = NSMenuItem(title: "🔒 专注陪伴：仅查空闲时长，不记录按键/不联网", action: nil, keyEquivalent: "")
+        miPrivacy.isEnabled = false
+        menu.addItem(miPrivacy)
+        menu.addItem(NSMenuItem.separator())
+
+        menu.addItem(NSMenuItem(title: "🏔️ 展开 / 折叠底边小仙山", action: #selector(toggleBottomDock), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "🏠 打开仙山精装（荒山盖房 / 室内摆设）", action: #selector(openManorWindow), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "🎁 打开潮玩灵宠图鉴（收集加速产灵）", action: #selector(openBlindBoxWindow), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
 
         menu.addItem(NSMenuItem(title: "✨ 演示：小丹炉炼丹 → 金光飞入大丹炉", action: #selector(demoFlyingPill), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "📌 摆位模式：临时显示小丹炉（全屏自由拖）", action: #selector(pinMiniForPlacement), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "🎲 随机换一组新搭档（6 娃任搭）", action: #selector(randomPair), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "🎲 随机换一组新搭档（已解锁萌娃任搭）", action: #selector(randomPair), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
 
         let lMenu = NSMenu()
+        lMenu.autoenablesItems = false
         for (k, label) in AppDelegate.charCatalog {
             let it = NSMenuItem(title: label, action: #selector(pickLeftChar(_:)), keyEquivalent: "")
             it.representedObject = k; it.state = (k == leftChar) ? .on : .off
             lMenu.addItem(it); leftCharItems[k] = it
         }
-        let lParent = NSMenuItem(title: "👈 换左边角色（6 选 1）", action: nil, keyEquivalent: "")
+        let lParent = NSMenuItem(title: "👈 换左边角色（含隐藏款）", action: nil, keyEquivalent: "")
         lParent.submenu = lMenu; menu.addItem(lParent)
 
         let rMenu = NSMenu()
+        rMenu.autoenablesItems = false
         for (k, label) in AppDelegate.charCatalog {
             let it = NSMenuItem(title: label, action: #selector(pickRightChar(_:)), keyEquivalent: "")
             it.representedObject = k; it.state = (k == rightChar) ? .on : .off
             rMenu.addItem(it); rightCharItems[k] = it
         }
-        let rParent = NSMenuItem(title: "👉 换右边角色（6 选 1）", action: nil, keyEquivalent: "")
+        let rParent = NSMenuItem(title: "👉 换右边角色（含隐藏款）", action: nil, keyEquivalent: "")
         rParent.submenu = rMenu; menu.addItem(rParent)
+
+        miUnlockAll = NSMenuItem(title: "🔓 一键全解锁（体验 / 拍视频模式）", action: #selector(toggleUnlockAll), keyEquivalent: "")
+        miUnlockAll.state = unlockAllOn ? .on : .off
+        menu.addItem(miUnlockAll)
+        syncCharMenus()
 
         let loMenu = NSMenu()
         for (idx, lbl) in [(0, "① 经典原版法袍"), (1, "② 仙门限定异色袍"), (2, "③ 暗夜/鎏金尊享袍")] {
@@ -800,6 +875,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         let skitMenu = NSMenu()
         let skits: [(String, String)] = [
+            ("signature_show", "✨ 0. 展示双娃专属动作与特效"),
+            ("munch_snack", "🍦 0.5 蠢萌大口啃冰棍/灵包"),
             ("thunder",     "⚡ 1. 迷你渡劫劈雷"),
             ("talismans",   "🧧 2. 掐诀撒黄符加持"),
             ("drink_milk",  "🍼 3. 坐地吨吨喝灵奶回血"),
@@ -890,6 +967,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 if !self.mainWin.ignoresMouseEvents { self.mainWin.ignoresMouseEvents = true }
             }
         }
+
+        // Zero-permission system idle duration check every 10s (no keyboard capture, no Input Monitoring prompt)
+        focusHeartbeatTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+            guard let self = self, !self.isHiddenAll else { return }
+            let anyEvent = CGEventType(rawValue: ~0) ?? .null
+            let idleSec = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
+            if idleSec >= 0 && idleSec < 90.0 {
+                self.sendToMainJS("window.PetEngine && window.PetEngine.onFocusHeartbeat", payload: [
+                    "active": true, "deltaSec": 10
+                ])
+            }
+        }
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -922,6 +1011,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let mx = body["mx"] as? Double, let my = body["my"] as? Double {
                 UserDefaults.standard.set(mx, forKey: "v4_mx"); UserDefaults.standard.set(my, forKey: "v4_my")
             }
+        case "saveProgress":
+            if let prog = body["progress"] as? [String: Any] {
+                saveProgressDict(prog)
+            }
+        case "syncUnlocks":
+            if let arr = body["unlockedChars"] as? [String] {
+                unlockedChars = Set(arr)
+            }
+            if let ov = body["unlockAll"] as? Bool {
+                unlockAllOn = ov
+                miUnlockAll?.state = ov ? .on : .off
+                UserDefaults.standard.set(ov, forKey: "v6_unlockAll")
+            }
+            if let rn = body["realmName"] as? String { currentRealmName = rn }
+            if let pl = body["pills"] as? Int { currentGoldPills = pl }
+            syncCharMenus()
+            statusItem.button?.title = "🍼青云宗 · \(currentRealmName) · 🟡\(currentGoldPills)"
+        case "setCharFromWeb":
+            if let slot = body["slot"] as? String, let ck = body["charKey"] as? String {
+                if slot == "left" {
+                    leftChar = ck; UserDefaults.standard.set(ck, forKey: "v4_leftChar")
+                } else {
+                    rightChar = ck; UserDefaults.standard.set(ck, forKey: "v4_rightChar")
+                }
+                syncCharMenus()
+            }
+        case "exportPoster":
+            if let dataUrl = body["dataUrl"] as? String {
+                let b64 = dataUrl.components(separatedBy: ",").last ?? dataUrl
+                let fname = (body["filename"] as? String) ?? "V6_青云宗修仙战报.png"
+                let dl = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads").appendingPathComponent(fname)
+                if let imgData = Data(base64Encoded: b64) {
+                    do {
+                        try imgData.write(to: dl)
+                        NSWorkspace.shared.activateFileViewerSelecting([dl])
+                        sendToMainJS("window.PetEngine && window.PetEngine.onPosterSaved", payload: ["ok": true, "path": dl.path])
+                    } catch {
+                        sendToMainJS("window.PetEngine && window.PetEngine.onPosterSaved", payload: ["ok": false])
+                    }
+                } else {
+                    sendToMainJS("window.PetEngine && window.PetEngine.onPosterSaved", payload: ["ok": false])
+                }
+            }
+        case "exportSave":
+            if let jsonStr = body["json"] as? String {
+                DispatchQueue.main.async { [weak self] in
+                    let panel = NSSavePanel()
+                    let df = DateFormatter(); df.dateFormat = "yyyyMMdd"
+                    panel.nameFieldStringValue = "青云宗玉简存档_\(df.string(from: Date())).json"
+                    panel.canCreateDirectories = true
+                    NSApp.activate(ignoringOtherApps: true)
+                    if panel.runModal() == .OK, let url = panel.url {
+                        try? jsonStr.write(to: url, atomically: true, encoding: .utf8)
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                        self?.sendToMainJS("window.PetEngine && window.PetEngine.onSaveExported", payload: ["ok": true, "path": url.path])
+                    }
+                }
+            }
+        case "importSave":
+            DispatchQueue.main.async { [weak self] in
+                let panel = NSOpenPanel()
+                panel.allowsMultipleSelection = false
+                panel.canChooseDirectories = false
+                NSApp.activate(ignoringOtherApps: true)
+                if panel.runModal() == .OK, let url = panel.url,
+                   let data = try? Data(contentsOf: url),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    self?.saveProgressDict(obj)
+                    self?.sendToMainJS("window.PetEngine && window.PetEngine.importProgress", payload: obj)
+                }
+            }
+        case "modalFocus":
+            let active = (body["active"] as? Bool) ?? false
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.mainWin.allowKeyWindow = active
+                if active {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self.mainWin.makeKey()
+                }
+            }
+        case "saveDockPrefs":
+            if let dx = body["dockX"] as? Double {
+                UserDefaults.standard.set(dx, forKey: "v7_dockX")
+            }
+            if let col = body["dockCollapsed"] as? Bool {
+                UserDefaults.standard.set(col, forKey: "v8_dockCollapsed")
+            }
+        case "copyText":
+            if let text = body["text"] as? String {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
         case "ready":
             let sf = mainWin.frame
             let defCX = Double(sf.width - 230), defCY = Double(sf.height - 132)
@@ -933,14 +1115,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             let ry = UserDefaults.standard.object(forKey: "v4_ry") as? Double ?? cy
             let mx = UserDefaults.standard.object(forKey: "v4_mx") as? Double ?? 279.0
             let my = UserDefaults.standard.object(forKey: "v4_my") as? Double ?? 360.0
-            sendToMainJS("window.PetEngine && window.PetEngine.initState", payload: [
+            let dockX = UserDefaults.standard.object(forKey: "v7_dockX") as? Double ?? -1.0
+            let dockCollapsed = UserDefaults.standard.object(forKey: "v8_dockCollapsed") as? Bool ?? true
+            var initPayload: [String: Any] = [
                 "w": Int(sf.width), "h": Int(sf.height),
                 "cx": cx, "cy": cy, "lx": lx, "ly": ly, "rx": rx, "ry": ry, "mx": mx, "my": my,
                 "leftChar": leftChar, "rightChar": rightChar,
                 "leftOutfit": leftOutfit, "rightOutfit": rightOutfit,
                 "scaleMode": scaleMode, "pace": paceMode,
                 "roam": roamOn, "chase": chaseCursorOn, "sound": soundOn,
-            ])
+                "unlockAll": unlockAllOn,
+                "dockX": dockX, "dockCollapsed": dockCollapsed,
+            ]
+            if let prog = loadProgressDict() {
+                initPayload["progress"] = prog
+            }
+            sendToMainJS("window.PetEngine && window.PetEngine.initState", payload: initPayload)
         default:
             break
         }
@@ -949,8 +1139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func updateStatusBarStats(_ st: [String: Any]) {
         let pills = st["pills"] as? Int ?? 0
         let booms = st["booms"] as? Int ?? 0
-        statusItem.button?.title = "🍼青云宗 · ✨\(pills)"
-        miPillBoom.title = "✨ 成丹 \(pills) 炉  |  💥 炸炉 \(booms) 次"
+        statusItem.button?.title = "🍼青云宗 · \(currentRealmName) · 🟡\(currentGoldPills)"
+        miPillBoom.title = "✨ 今日成丹 \(pills) 炉  |  💥 炸炉 \(booms) 次"
     }
 
     private func sendToMainJS(_ fn: String, payload: Any) {
@@ -959,12 +1149,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         mainWeb.evaluateJavaScript("\(fn)(\(json));", completionHandler: nil)
     }
 
+    @objc private func toggleBottomDock() {
+        sendToMainJS("window.PetEngine && window.PetEngine.toggleBottomDock", payload: [:])
+    }
+
+    @objc private func openManorWindow() { sendToMainJS("window.PetEngine && window.PetEngine.openManor", payload: ["tab": "interior"]) }
+    @objc private func openBlindBoxWindow() { sendToMainJS("window.PetEngine && window.PetEngine.openManor", payload: ["tab": "blindbox"]) }
+    @objc private func toggleUnlockAll() {
+        unlockAllOn.toggle()
+        miUnlockAll.state = unlockAllOn ? .on : .off
+        UserDefaults.standard.set(unlockAllOn, forKey: "v6_unlockAll")
+        syncCharMenus()
+        sendToMainJS("window.PetEngine && window.PetEngine.setUnlockAll", payload: ["on": unlockAllOn])
+    }
+
     @objc private func demoFlyingPill() { sendToMainJS("window.PetEngine && window.PetEngine.demoFlyingPill", payload: [:]) }
     @objc private func pinMiniForPlacement() { sendToMainJS("window.PetEngine && window.PetEngine.pinMiniForPlacement", payload: [:]) }
 
     @objc private func randomPair() {
-        let keys = AppDelegate.charCatalog.map { $0.0 }.shuffled()
-        leftChar = keys[0]; rightChar = keys[1]
+        let avail = AppDelegate.charCatalog.map { $0.0 }.filter { unlockAllOn || unlockedChars.contains($0) }
+        let pool = avail.count >= 2 ? avail.shuffled() : ["c1_motong", "c2_maorong"]
+        leftChar = pool[0]; rightChar = pool[1]
         leftOutfit = Int.random(in: 0...2); rightOutfit = Int.random(in: 0...2)
         syncCharMenus()
         UserDefaults.standard.set(leftChar, forKey: "v4_leftChar")
@@ -977,8 +1182,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func syncCharMenus() {
-        for (k, it) in leftCharItems { it.state = (k == leftChar) ? .on : .off }
-        for (k, it) in rightCharItems { it.state = (k == rightChar) ? .on : .off }
+        let labelMap = Dictionary(uniqueKeysWithValues: AppDelegate.charCatalog)
+        for (k, it) in leftCharItems {
+            let unlocked = unlockAllOn || unlockedChars.contains(k)
+            let isSec = (k == "c99_secret" || k == "s2_secret")
+            let sTag = k.hasPrefix("s2_") ? "【二弹】" : "【一弹】"
+            it.isEnabled = unlocked
+            it.title = unlocked ? (labelMap[k] ?? k) : (isSec ? "\(sTag)🔒 SSR 限量隐藏款 ???（盲盒待解锁）" : "\(sTag)🔒 神秘盲盒娃 ???（盲盒待解锁）")
+            it.state = (k == leftChar) ? .on : .off
+        }
+        for (k, it) in rightCharItems {
+            let unlocked = unlockAllOn || unlockedChars.contains(k)
+            let isSec = (k == "c99_secret" || k == "s2_secret")
+            let sTag = k.hasPrefix("s2_") ? "【二弹】" : "【一弹】"
+            it.isEnabled = unlocked
+            it.title = unlocked ? (labelMap[k] ?? k) : (isSec ? "\(sTag)🔒 SSR 限量隐藏款 ???（盲盒待解锁）" : "\(sTag)🔒 神秘盲盒娃 ???（盲盒待解锁）")
+            it.state = (k == rightChar) ? .on : .off
+        }
         for (k, it) in leftOutfitItems { it.state = (k == leftOutfit) ? .on : .off }
         for (k, it) in rightOutfitItems { it.state = (k == rightOutfit) ? .on : .off }
     }

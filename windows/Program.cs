@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -37,9 +39,12 @@ internal sealed class PetConfig
     public bool ChaseCursorOn { get; set; } = false;
     public bool SoundOn { get; set; } = false;
     public bool LockOn { get; set; } = false;
+    public bool UnlockAllOn { get; set; } = false;
     public string StatsDay { get; set; } = "";
     public int PillsCount { get; set; } = 0;
     public int BoomsCount { get; set; } = 0;
+    public double DockX { get; set; } = -1;
+    public bool DockCollapsed { get; set; } = true;
 }
 
 internal sealed class UniversalWinMonitor : IDisposable
@@ -47,10 +52,23 @@ internal sealed class UniversalWinMonitor : IDisposable
     private readonly HttpListener _http = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly ConcurrentDictionary<string, long> _offsets = new();
-    private readonly ConcurrentDictionary<string, (string Title, double LastActive, double Timeout)> _active = new();
+    private readonly ConcurrentDictionary<string, (string Title, double StartedAt, double LastActive, double Timeout, string Source)> _active = new();
     private readonly ConcurrentDictionary<string, (long Size, double LastGrow, bool Active)> _ideFiles = new();
     private int _pills;
     private int _booms;
+
+    private void TouchTask(string key, string title, double now, double timeout, string source)
+    {
+        double startedAt = _active.TryGetValue(key, out var existing) ? existing.StartedAt : now;
+        _active[key] = (title, startedAt, now, timeout, source);
+    }
+
+    private (int DurationSec, string Source) FinishTask(string key, double now, string fallbackSource)
+    {
+        if (_active.TryRemove(key, out var entry))
+            return (Math.Max(1, (int)(now - entry.StartedAt)), entry.Source);
+        return (5, fallbackSource);
+    }
 
     public event Action<object>? OnEvent;
     public event Action<List<Dictionary<string, object>>>? OnTasks;
@@ -113,13 +131,14 @@ internal sealed class UniversalWinMonitor : IDisposable
             var path = req.Url?.AbsolutePath ?? "/";
             if (path == "/health")
             {
-                WriteJson(res, "{\"ok\":true,\"app\":\"qingyun-pet\",\"platform\":\"windows\",\"port\":27182}");
+                WriteJson(res, "{\"ok\":true,\"app\":\"qingyun-pet\",\"version\":\"2.0.0\",\"platform\":\"windows\",\"port\":27182}");
                 return;
             }
 
             string evType = path switch { "/start" => "start", "/done" or "/pill" => "done", "/error" or "/boom" => "error", _ => "" };
             string evId = req.QueryString["id"] ?? "web_task";
             string evTitle = req.QueryString["title"] ?? "AI 炼丹任务";
+            string evSource = req.QueryString["source"] ?? "网页大模型";
             if (!string.IsNullOrEmpty(req.QueryString["type"])) evType = req.QueryString["type"]!;
 
             if (req.HasEntityBody)
@@ -133,12 +152,13 @@ internal sealed class UniversalWinMonitor : IDisposable
                     if (root.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String) evType = t.GetString() ?? evType;
                     if (root.TryGetProperty("id", out var i) && i.ValueKind == JsonValueKind.String) evId = i.GetString() ?? evId;
                     if (root.TryGetProperty("title", out var ti) && ti.ValueKind == JsonValueKind.String) evTitle = ti.GetString() ?? evTitle;
+                    if (root.TryGetProperty("source", out var sr) && sr.ValueKind == JsonValueKind.String) evSource = sr.GetString() ?? evSource;
                 }
                 catch { }
             }
 
             if (!string.IsNullOrEmpty(evType))
-                InjectExternal(evType, evId, evTitle);
+                InjectExternal(evType, evId, evTitle, evSource);
 
             WriteJson(res, "{\"ok\":true}");
         }
@@ -155,29 +175,29 @@ internal sealed class UniversalWinMonitor : IDisposable
 
     private static double NowSec() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
-    private void InjectExternal(string type, string id, string title)
+    private void InjectExternal(string type, string id, string title, string source)
     {
         var now = NowSec();
         var key = "ext_" + id;
         if (type is "start" or "cook" or "tool")
         {
-            _active[key] = (title, now, 180);
-            OnEvent?.Invoke(new { type = "tool", convId = key, kind = "cook", title });
+            TouchTask(key, title, now, 180, source);
+            OnEvent?.Invoke(new { type = "tool", convId = key, kind = "cook", title, source });
             PublishTasks();
         }
         else if (type is "done" or "pill" or "finish")
         {
-            _active.TryRemove(key, out _);
+            var (dur, src) = FinishTask(key, now, source);
             Interlocked.Increment(ref _pills);
-            OnEvent?.Invoke(new { type = "pill", convId = key, title });
+            OnEvent?.Invoke(new { type = "pill", convId = key, title, durationSec = dur, source = src });
             OnStats?.Invoke(_pills, _booms);
             PublishTasks();
         }
         else if (type is "error" or "boom")
         {
-            _active.TryRemove(key, out _);
+            var (dur, src) = FinishTask(key, now, source);
             Interlocked.Increment(ref _booms);
-            OnEvent?.Invoke(new { type = "boom", convId = key, title });
+            OnEvent?.Invoke(new { type = "boom", convId = key, title, durationSec = dur, source = src });
             OnStats?.Invoke(_pills, _booms);
             PublishTasks();
         }
@@ -291,22 +311,22 @@ internal sealed class UniversalWinMonitor : IDisposable
                     var rt = r.TryGetProperty("type", out var tp) ? tp.GetString() : "";
                     if (rt == "USER_INPUT")
                     {
-                        _active[cid] = ("AGY 炼丹", now, 55);
-                        OnEvent?.Invoke(new { type = "decree", convId = cid, title = "AGY 炼丹" });
+                        TouchTask(cid, "AGY 炼丹", now, 55, "Antigravity");
+                        OnEvent?.Invoke(new { type = "decree", convId = cid, title = "AGY 炼丹", source = "Antigravity" });
                     }
                     else if (rt == "PLANNER_RESPONSE")
                     {
                         bool hasTools = r.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array && tcs.GetArrayLength() > 0;
                         if (hasTools)
                         {
-                            _active[cid] = ("AGY 炼丹", now, 55);
-                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "cook", title = "AGY 炼丹" });
+                            TouchTask(cid, "AGY 炼丹", now, 55, "Antigravity");
+                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "cook", title = "AGY 炼丹", source = "Antigravity" });
                         }
                         else if (r.TryGetProperty("content", out var c) && !string.IsNullOrWhiteSpace(c.GetString()))
                         {
-                            _active.TryRemove(cid, out _);
+                            var (dur, src) = FinishTask(cid, now, "Antigravity");
                             Interlocked.Increment(ref _pills);
-                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "AGY 炼丹" });
+                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "AGY 炼丹", durationSec = dur, source = src });
                             OnStats?.Invoke(_pills, _booms);
                         }
                     }
@@ -316,9 +336,9 @@ internal sealed class UniversalWinMonitor : IDisposable
                         var err = r.TryGetProperty("error", out var ep) ? ep.GetString() : "";
                         if (st == "ERROR" || !string.IsNullOrEmpty(err))
                         {
-                            _active.TryRemove(cid, out _);
+                            var (dur, src) = FinishTask(cid, now, "Antigravity");
                             Interlocked.Increment(ref _booms);
-                            OnEvent?.Invoke(new { type = "boom", convId = cid, title = "AGY 炼丹" });
+                            OnEvent?.Invoke(new { type = "boom", convId = cid, title = "AGY 炼丹", durationSec = dur, source = src });
                             OnStats?.Invoke(_pills, _booms);
                         }
                     }
@@ -345,22 +365,22 @@ internal sealed class UniversalWinMonitor : IDisposable
                     var rt = r.TryGetProperty("type", out var tp) ? tp.GetString() : "";
                     if (rt == "user")
                     {
-                        _active[cid] = ("ClaudeCode 炼丹", now, 60);
-                        OnEvent?.Invoke(new { type = "decree", convId = cid, title = "ClaudeCode 炼丹" });
+                        TouchTask(cid, "ClaudeCode 炼丹", now, 60, "Claude Code");
+                        OnEvent?.Invoke(new { type = "decree", convId = cid, title = "ClaudeCode 炼丹", source = "Claude Code" });
                     }
                     else if (rt == "assistant" && r.TryGetProperty("message", out var msg))
                     {
                         var sr = msg.TryGetProperty("stop_reason", out var srp) ? srp.GetString() : "";
                         if (sr == "tool_use")
                         {
-                            _active[cid] = ("ClaudeCode 炼丹", now, 60);
-                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "woodfish", title = "ClaudeCode 炼丹" });
+                            TouchTask(cid, "ClaudeCode 炼丹", now, 60, "Claude Code");
+                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "woodfish", title = "ClaudeCode 炼丹", source = "Claude Code" });
                         }
                         else if (sr == "end_turn")
                         {
-                            _active.TryRemove(cid, out _);
+                            var (dur, src) = FinishTask(cid, now, "Claude Code");
                             Interlocked.Increment(ref _pills);
-                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "ClaudeCode 炼丹" });
+                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "ClaudeCode 炼丹", durationSec = dur, source = src });
                             OnStats?.Invoke(_pills, _booms);
                         }
                     }
@@ -390,14 +410,14 @@ internal sealed class UniversalWinMonitor : IDisposable
                         var ptype = p.TryGetProperty("type", out var ptp) ? ptp.GetString() : "";
                         if (role == "user" || ptype == "function_call")
                         {
-                            _active[cid] = ("Codex 炼丹", now, 60);
-                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "cook", title = "Codex 炼丹" });
+                            TouchTask(cid, "Codex 炼丹", now, 60, "Codex");
+                            OnEvent?.Invoke(new { type = "tool", convId = cid, kind = "cook", title = "Codex 炼丹", source = "Codex" });
                         }
                         else if (role == "assistant" && ptype == "message")
                         {
-                            _active.TryRemove(cid, out _);
+                            var (dur, src) = FinishTask(cid, now, "Codex");
                             Interlocked.Increment(ref _pills);
-                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "Codex 炼丹" });
+                            OnEvent?.Invoke(new { type = "pill", convId = cid, title = "Codex 炼丹", durationSec = dur, source = src });
                             OnStats?.Invoke(_pills, _booms);
                         }
                     }
@@ -412,6 +432,8 @@ internal sealed class UniversalWinMonitor : IDisposable
         var now = NowSec();
         foreach (var root in roots)
         {
+            string ideSrc = root.Contains("Cursor", StringComparison.OrdinalIgnoreCase) ? "Cursor"
+                : root.Contains("Trae", StringComparison.OrdinalIgnoreCase) ? "Trae" : "VS Code";
             foreach (var f in EnumRecentFiles(root, "api_conversation_history.json", 2))
             {
                 long sz = 0;
@@ -421,15 +443,15 @@ internal sealed class UniversalWinMonitor : IDisposable
                 if (sz > prev.Size)
                 {
                     _ideFiles[f] = (sz, now, true);
-                    _active[key] = ("IDE 炼丹", now, 45);
-                    OnEvent?.Invoke(new { type = "tool", convId = key, kind = "cook", title = "IDE 炼丹" });
+                    TouchTask(key, $"{ideSrc} 炼丹", now, 45, ideSrc);
+                    OnEvent?.Invoke(new { type = "tool", convId = key, kind = "cook", title = $"{ideSrc} 炼丹", source = ideSrc });
                 }
                 else if (prev.Active && now - prev.LastGrow > 4.0)
                 {
                     _ideFiles[f] = (sz, prev.LastGrow, false);
-                    _active.TryRemove(key, out _);
+                    var (dur, src) = FinishTask(key, now, ideSrc);
                     Interlocked.Increment(ref _pills);
-                    OnEvent?.Invoke(new { type = "pill", convId = key, title = "IDE 炼丹" });
+                    OnEvent?.Invoke(new { type = "pill", convId = key, title = $"{ideSrc} 炼丹", durationSec = dur, source = src });
                     OnStats?.Invoke(_pills, _booms);
                 }
             }
@@ -460,15 +482,25 @@ internal sealed class PetOverlayForm : Form
     private const int WS_EX_TRANSPARENT = 0x20;
     private const int WS_EX_TOOLWINDOW = 0x80;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
+    }
+
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 
     private readonly WebView2 _web = new();
     private readonly NotifyIcon _tray = new();
     private readonly ContextMenuStrip _menu = new();
     private readonly UniversalWinMonitor _monitor = new();
     private readonly System.Windows.Forms.Timer _hitTimer = new() { Interval = 45 };
+    private readonly System.Windows.Forms.Timer _focusTimer = new() { Interval = 10000 };
     private readonly string _cfgPath;
+    private readonly string _progressPath;
     private PetConfig _cfg = new();
 
     private List<RectangleF> _hitBoxes = new();
@@ -476,7 +508,9 @@ internal sealed class PetOverlayForm : Form
     private bool _hidden = false;
     private PointF _lastPushedCursor = new(-999, -999);
     private int _cursorPushTick = 0;
-    private ToolStripMenuItem _miStats = new("✨ 成丹 0 炉 | 💥 炸炉 0 次") { Enabled = false };
+    private HashSet<string> _unlockedChars = new() { "c1_motong", "c2_maorong", "s2_daotong", "s2_laozu" };
+    private ToolStripMenuItem _miStats = new("✨ 今日成丹 0 炉 | 💥 炸炉 0 次") { Enabled = false };
+    private ToolStripMenuItem? _miUnlockAll;
     private readonly Dictionary<string, ToolStripMenuItem> _leftCharItems = new();
     private readonly Dictionary<string, ToolStripMenuItem> _rightCharItems = new();
     private readonly Dictionary<int, ToolStripMenuItem> _leftOutfitItems = new();
@@ -489,12 +523,20 @@ internal sealed class PetOverlayForm : Form
 
     private static readonly (string Key, string Label)[] CharCatalog =
     {
-        ("c1_motong",  "1号 · 痞萌魔童（坏笑小虎牙）"),
-        ("c2_maorong", "2号 · 毛绒胖团子（白狐领抱奶瓶）"),
-        ("c3_niantu",  "3号 · 软陶粘土丑萌娃（抱木鱼）"),
-        ("c4_laozu",   "4号 · 三岁半白金小老祖（背巨剑）"),
-        ("c18_baoya",  "18号 · 小龅牙贪吃仓鼠师弟（啃鸡腿）"),
-        ("c20_jiwo",   "20号 · 鸡窝头翻白眼炸炉狂（举破勺）"),
+        ("c1_motong",    "【一弹】🔥 炉心小火灵（琉璃火冠毛绒）"),
+        ("c2_maorong",   "【一弹】🍄 萤光小灵菇（粉青发光菇伞）"),
+        ("c3_niantu",    "【一弹】☁️ 落雨小云团（弯月泪珠雷云）"),
+        ("c4_laozu",     "【一弹】🐋 浮空小云鲲（星海琉璃翼鳍）"),
+        ("c18_baoya",    "【一弹】🏮 玉莲小灯灵（白玉暖金莲灯）"),
+        ("c20_jiwo",     "【一弹】🍑 百年小参宝（翡翠玉叶灵果）"),
+        ("c99_secret",   "【一弹 SSR】✨ 紫霞星云小奶龙"),
+        ("s2_daotong",   "【二弹】🥟 呆萌小道童（抱大白胖馒头）"),
+        ("s2_laozu",     "【二弹】🧙 三岁半白胡子老祖（拿迷你拂尘）"),
+        ("s2_shimei",    "【二弹】🍡 贪吃小师妹（双丸子冰糖葫芦）"),
+        ("s2_jianxiu",   "【二弹】⚔️ 嗜睡小剑修（贴玉剑打瞌睡）"),
+        ("s2_chantong",  "【二弹】🥁 敲木鱼小禅童（菩提叶敲木鱼）"),
+        ("s2_zhangfang", "【二弹】💰 财迷小账房（挂算盘抱元宝）"),
+        ("s2_secret",    "【二弹 SSR】🐉 紫金瑞龙小仙童"),
     };
 
     public PetOverlayForm()
@@ -502,7 +544,11 @@ internal sealed class PetOverlayForm : Form
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "QingyunPet");
         Directory.CreateDirectory(dir);
         _cfgPath = Path.Combine(dir, "config.json");
+        var localDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QingyunPet");
+        Directory.CreateDirectory(localDir);
+        _progressPath = Path.Combine(localDir, "progress_v2.json");
         LoadConfig();
+        SeedUnlockedFromProgress();
 
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -523,6 +569,7 @@ internal sealed class PetOverlayForm : Form
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
             _hitTimer.Stop();
+            _focusTimer.Stop();
             _monitor.Dispose();
             _tray.Visible = false;
         };
@@ -581,6 +628,37 @@ internal sealed class PetOverlayForm : Form
         try { File.WriteAllText(_cfgPath, JsonSerializer.Serialize(_cfg)); } catch { }
     }
 
+    private void SeedUnlockedFromProgress()
+    {
+        try
+        {
+            if (!File.Exists(_progressPath)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(_progressPath));
+            var r = doc.RootElement;
+            if (r.TryGetProperty("unlockedChars", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                var s = new HashSet<string>();
+                foreach (var it in arr.EnumerateArray())
+                    if (it.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(it.GetString())) s.Add(it.GetString()!);
+                if (s.Count > 0) _unlockedChars = s;
+            }
+            if (r.TryGetProperty("unlockAllOverride", out var ov) && ov.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                _cfg.UnlockAllOn = ov.GetBoolean();
+        }
+        catch { }
+    }
+
+    private JsonElement? LoadProgressElement()
+    {
+        try
+        {
+            if (!File.Exists(_progressPath)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(_progressPath));
+            return doc.RootElement.Clone();
+        }
+        catch { return null; }
+    }
+
     private async Task InitAsync()
     {
         var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QingyunPetWebView2");
@@ -595,7 +673,26 @@ internal sealed class PetOverlayForm : Form
         _hitTimer.Tick += (_, _) => UpdateSmartHitTest();
         _hitTimer.Start();
 
-        _monitor.OnEvent += ev => InvokeJs("window.PetEngine && window.PetEngine.onAgyEvent", ev);
+        // Zero-permission system idle check every 10s (does not capture keys or screen)
+        _focusTimer.Tick += (_, _) =>
+        {
+            if (_hidden) return;
+            var lii = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (GetLastInputInfo(ref lii))
+            {
+                uint idleMs = unchecked((uint)Environment.TickCount - lii.dwTime);
+                if (idleMs < 90_000)
+                {
+                    InvokeJs("window.PetEngine && window.PetEngine.onFocusHeartbeat", new { active = true, deltaSec = 10 });
+                }
+            }
+        };
+        _focusTimer.Start();
+
+        _monitor.OnEvent += ev =>
+        {
+            InvokeJs("window.PetEngine && window.PetEngine.onAgyEvent", ev);
+        };
         _monitor.OnTasks += tasks => InvokeJs("window.PetEngine && window.PetEngine.onTasks", new { tasks });
         _monitor.OnStats += (p, b) => BeginInvoke(() =>
         {
@@ -667,6 +764,114 @@ internal sealed class PetOverlayForm : Form
                 if (root.TryGetProperty("my", out var my)) _cfg.My = my.GetDouble();
                 SaveConfig();
             }
+            else if (cmd == "saveProgress" && root.TryGetProperty("progress", out var progEl))
+            {
+                try { File.WriteAllText(_progressPath, progEl.GetRawText(), Encoding.UTF8); } catch { }
+            }
+            else if (cmd == "syncUnlocks")
+            {
+                if (root.TryGetProperty("unlockedChars", out var uArr) && uArr.ValueKind == JsonValueKind.Array)
+                {
+                    var s = new HashSet<string>();
+                    foreach (var it in uArr.EnumerateArray())
+                        if (it.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(it.GetString())) s.Add(it.GetString()!);
+                    if (s.Count > 0) _unlockedChars = s;
+                }
+                if (root.TryGetProperty("unlockAll", out var uOv) && uOv.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    _cfg.UnlockAllOn = uOv.GetBoolean();
+                    if (_miUnlockAll != null) _miUnlockAll.Checked = _cfg.UnlockAllOn;
+                    SaveConfig();
+                }
+                SyncMenuChecks();
+            }
+            else if (cmd == "setCharFromWeb")
+            {
+                var slot = root.TryGetProperty("slot", out var sl) ? sl.GetString() : "";
+                var ck = root.TryGetProperty("charKey", out var ckp) ? ckp.GetString() : "";
+                if (!string.IsNullOrEmpty(ck))
+                {
+                    if (slot == "left") _cfg.LeftChar = ck;
+                    else _cfg.RightChar = ck;
+                    SaveConfig();
+                    SyncMenuChecks();
+                }
+            }
+            else if (cmd == "exportPoster" && root.TryGetProperty("dataUrl", out var dUrlEl))
+            {
+                try
+                {
+                    var dataUrl = dUrlEl.GetString() ?? "";
+                    var comma = dataUrl.IndexOf(',');
+                    var b64 = comma >= 0 ? dataUrl[(comma + 1)..] : dataUrl;
+                    var fname = root.TryGetProperty("filename", out var fnEl) && !string.IsNullOrEmpty(fnEl.GetString())
+                        ? fnEl.GetString()! : $"V6_青云宗修仙战报_{DateTime.Now:yyyyMMdd_HHmm}.png";
+                    var dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                    Directory.CreateDirectory(dlDir);
+                    var outPath = Path.Combine(dlDir, fname);
+                    File.WriteAllBytes(outPath, Convert.FromBase64String(b64));
+                    try { Process.Start("explorer.exe", $"/select,\"{outPath}\""); } catch { }
+                    InvokeJs("window.PetEngine && window.PetEngine.onPosterSaved", new { ok = true, path = outPath });
+                }
+                catch
+                {
+                    InvokeJs("window.PetEngine && window.PetEngine.onPosterSaved", new { ok = false });
+                }
+            }
+            else if (cmd == "exportSave" && root.TryGetProperty("json", out var jEl))
+            {
+                var jsonStr = jEl.GetString() ?? "{}";
+                BeginInvoke(() =>
+                {
+                    using var sfd = new SaveFileDialog
+                    {
+                        Filter = "JSON 存档 (*.json)|*.json",
+                        FileName = $"青云宗玉简存档_{DateTime.Now:yyyyMMdd}.json"
+                    };
+                    if (sfd.ShowDialog() == DialogResult.OK)
+                    {
+                        try
+                        {
+                            File.WriteAllText(sfd.FileName, jsonStr, Encoding.UTF8);
+                            try { Process.Start("explorer.exe", $"/select,\"{sfd.FileName}\""); } catch { }
+                            InvokeJs("window.PetEngine && window.PetEngine.onSaveExported", new { ok = true, path = sfd.FileName });
+                        }
+                        catch { }
+                    }
+                });
+            }
+            else if (cmd == "importSave")
+            {
+                BeginInvoke(() =>
+                {
+                    using var ofd = new OpenFileDialog { Filter = "JSON 存档 (*.json)|*.json" };
+                    if (ofd.ShowDialog() == DialogResult.OK)
+                    {
+                        try
+                        {
+                            var text = File.ReadAllText(ofd.FileName, Encoding.UTF8);
+                            using var impDoc = JsonDocument.Parse(text);
+                            File.WriteAllText(_progressPath, text, Encoding.UTF8);
+                            InvokeJs("window.PetEngine && window.PetEngine.importProgress", impDoc.RootElement.Clone());
+                        }
+                        catch { }
+                    }
+                });
+            }
+            else if (cmd == "saveDockPrefs")
+            {
+                if (root.TryGetProperty("dockX", out var dx)) _cfg.DockX = dx.GetDouble();
+                if (root.TryGetProperty("dockCollapsed", out var dc)) _cfg.DockCollapsed = dc.GetBoolean();
+                SaveConfig();
+            }
+            else if (cmd == "copyText")
+            {
+                var txt = root.TryGetProperty("text", out var tp) ? tp.GetString() : "";
+                if (!string.IsNullOrEmpty(txt))
+                {
+                    BeginInvoke(() => { try { Clipboard.SetText(txt); } catch { } });
+                }
+            }
             else if (cmd == "ready")
             {
                 float scale = DeviceDpi / 96f;
@@ -677,13 +882,17 @@ internal sealed class PetOverlayForm : Form
                 double ly = _cfg.Ly > 0 ? _cfg.Ly : cy;
                 double rx = _cfg.Rx > 0 ? _cfg.Rx : cx + 64;
                 double ry = _cfg.Ry > 0 ? _cfg.Ry : cy;
+                var savedProg = LoadProgressElement();
                 InvokeJs("window.PetEngine && window.PetEngine.initState", new
                 {
                     w = cssW, h = cssH, cx, cy, lx, ly, rx, ry, mx = _cfg.Mx, my = _cfg.My,
                     leftChar = _cfg.LeftChar, rightChar = _cfg.RightChar,
                     leftOutfit = _cfg.LeftOutfit, rightOutfit = _cfg.RightOutfit,
                     scaleMode = _cfg.ScaleMode, pace = _cfg.PaceMode,
-                    roam = _cfg.RoamOn, chase = _cfg.ChaseCursorOn, sound = _cfg.SoundOn
+                    roam = _cfg.RoamOn, chase = _cfg.ChaseCursorOn, sound = _cfg.SoundOn,
+                    unlockAll = _cfg.UnlockAllOn,
+                    dockX = _cfg.DockX, dockCollapsed = _cfg.DockCollapsed,
+                    progress = savedProg
                 });
             }
         }
@@ -728,8 +937,25 @@ internal sealed class PetOverlayForm : Form
 
     private void SyncMenuChecks()
     {
-        foreach (var kv in _leftCharItems) kv.Value.Checked = kv.Key == _cfg.LeftChar;
-        foreach (var kv in _rightCharItems) kv.Value.Checked = kv.Key == _cfg.RightChar;
+        var labelMap = CharCatalog.ToDictionary(x => x.Key, x => x.Label);
+        foreach (var kv in _leftCharItems)
+        {
+            bool unlocked = _cfg.UnlockAllOn || _unlockedChars.Contains(kv.Key);
+            bool isSec = kv.Key == "c99_secret" || kv.Key == "s2_secret";
+            string sTag = kv.Key.StartsWith("s2_") ? "【二弹】" : "【一弹】";
+            kv.Value.Enabled = unlocked;
+            kv.Value.Text = unlocked ? labelMap[kv.Key] : (isSec ? $"{sTag}🔒 SSR 限量隐藏款 ???（盲盒待解锁）" : $"{sTag}🔒 神秘盲盒娃 ???（盲盒待解锁）");
+            kv.Value.Checked = kv.Key == _cfg.LeftChar;
+        }
+        foreach (var kv in _rightCharItems)
+        {
+            bool unlocked = _cfg.UnlockAllOn || _unlockedChars.Contains(kv.Key);
+            bool isSec = kv.Key == "c99_secret" || kv.Key == "s2_secret";
+            string sTag = kv.Key.StartsWith("s2_") ? "【二弹】" : "【一弹】";
+            kv.Value.Enabled = unlocked;
+            kv.Value.Text = unlocked ? labelMap[kv.Key] : (isSec ? $"{sTag}🔒 SSR 限量隐藏款 ???（盲盒待解锁）" : $"{sTag}🔒 神秘盲盒娃 ???（盲盒待解锁）");
+            kv.Value.Checked = kv.Key == _cfg.RightChar;
+        }
         foreach (var kv in _leftOutfitItems) kv.Value.Checked = kv.Key == _cfg.LeftOutfit;
         foreach (var kv in _rightOutfitItems) kv.Value.Checked = kv.Key == _cfg.RightOutfit;
         foreach (var kv in _scaleItems) kv.Value.Checked = kv.Key == _cfg.ScaleMode;
@@ -740,13 +966,20 @@ internal sealed class PetOverlayForm : Form
     {
         _menu.Items.Add(_miStats);
         _menu.Items.Add(new ToolStripMenuItem("🌐 全模型通用桥已开启 (127.0.0.1:27182)") { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem("🔒 专注陪伴：仅查空闲时长，不记录按键/不联网") { Enabled = false });
+        _menu.Items.Add(new ToolStripSeparator());
+        _menu.Items.Add("🏔️ 展开 / 折叠底边小仙山", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.toggleBottomDock", new { }));
+        _menu.Items.Add("🏠 打开仙山精装（荒山盖房 / 室内摆设）", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.openManor", new { tab = "interior" }));
+        _menu.Items.Add("🎁 打开潮玩灵宠图鉴（收集加速产灵）", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.openManor", new { tab = "blindbox" }));
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("✨ 演示：小丹炉炼丹 → 金光飞入大丹炉", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.demoFlyingPill", new { }));
         _menu.Items.Add("📌 摆位模式：临时显示小丹炉", null, (_, _) => InvokeJs("window.PetEngine && window.PetEngine.pinMiniForPlacement", new { }));
-        _menu.Items.Add("🎲 随机换一组新搭档（6 娃任搭）", null, (_, _) =>
+        _menu.Items.Add("🎲 随机换一组新搭档（已解锁萌娃任搭）", null, (_, _) =>
         {
             var rng = Random.Shared;
-            var shuffled = CharCatalog.OrderBy(_ => rng.Next()).ToArray();
+            var avail = CharCatalog.Where(c => _cfg.UnlockAllOn || _unlockedChars.Contains(c.Key)).ToArray();
+            var pool = avail.Length >= 2 ? avail : CharCatalog.Take(2).ToArray();
+            var shuffled = pool.OrderBy(_ => rng.Next()).ToArray();
             _cfg.LeftChar = shuffled[0].Key;
             _cfg.RightChar = shuffled[1].Key;
             _cfg.LeftOutfit = rng.Next(0, 3);
@@ -757,8 +990,8 @@ internal sealed class PetOverlayForm : Form
         });
         _menu.Items.Add(new ToolStripSeparator());
 
-        var lSub = new ToolStripMenuItem("👈 换左边角色（6 选 1）");
-        var rSub = new ToolStripMenuItem("👉 换右边角色（6 选 1）");
+        var lSub = new ToolStripMenuItem("👈 换左边角色（含隐藏款）");
+        var rSub = new ToolStripMenuItem("👉 换右边角色（含隐藏款）");
         foreach (var (k, lbl) in CharCatalog)
         {
             var li = new ToolStripMenuItem(lbl);
@@ -773,6 +1006,16 @@ internal sealed class PetOverlayForm : Form
         }
         _menu.Items.Add(lSub);
         _menu.Items.Add(rSub);
+
+        _miUnlockAll = new ToolStripMenuItem("🔓 一键全解锁（体验 / 拍视频模式）") { CheckOnClick = true, Checked = _cfg.UnlockAllOn };
+        _miUnlockAll.Click += (_, _) =>
+        {
+            _cfg.UnlockAllOn = _miUnlockAll.Checked;
+            SaveConfig();
+            SyncMenuChecks();
+            InvokeJs("window.PetEngine && window.PetEngine.setUnlockAll", new { on = _cfg.UnlockAllOn });
+        };
+        _menu.Items.Add(_miUnlockAll);
 
         var loSub = new ToolStripMenuItem("👘 左娃换衣服（3 套）");
         var roSub = new ToolStripMenuItem("👗 右娃换衣服（3 套）");
@@ -817,6 +1060,8 @@ internal sealed class PetOverlayForm : Form
         var skitSub = new ToolStripMenuItem("🎬 点播全部 18 套动作剧场");
         (string Key, string Label)[] skits =
         {
+            ("signature_show", "✨ 0. 展示双娃专属动作与特效"),
+            ("munch_snack", "🍦 0.5 蠢萌大口啃冰棍/灵包"),
             ("thunder",     "⚡ 1. 迷你渡劫劈雷"),
             ("talismans",   "🧧 2. 掐诀撒黄符加持"),
             ("drink_milk",  "🍼 3. 坐地吨吨喝灵奶回血"),

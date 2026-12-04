@@ -1,57 +1,66 @@
 # 🍼 青云宗 AI 修仙桌宠 (QingyunZong AI Desktop Pet)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](../../releases)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20(Beta)-lightgrey.svg)](../../releases)
 [![LINUX DO](https://img.shields.io/badge/Community-LINUX%20DO-black?logo=linux)](https://linux.do)
 
-**零入侵、跨平台（macOS + Windows）、支持国内外全部 AI 大模型的 3D 盲盒/丑萌修仙桌面宠物。**
+**纯本地、零联网、零内购卡点的跨平台 AI 修仙桌面陪伴宠物。**
 
-不管你用的是 **Antigravity、Claude Code、Codex、Cursor、Trae、Cline**，还是网页版的 **DeepSeek、豆包、Kimi、通义千问、智谱清言、腾讯元宝、文心一言、ChatGPT、Claude、Gemini**——AI 干活时半空浮起 3D 小丹炉，任务一完成，金光横跨屏幕飞进大丹炉炸出 **「✨ 丹成了！」**，出错就焦黑甩锅 **「💥 炸炉了！」**。
+不管你用的是 **Antigravity、Claude Code、Codex、Cline / Roo Code**，还是网页版的 **DeepSeek、豆包、Kimi、通义千问、智谱清言、腾讯元宝、ChatGPT、Claude、Gemini**——AI 干活时屏幕亮起 3D 小丹炉，任务完成金光飞进大丹炉炸出 **「✨ 丹成了！」**，报错就焦黑甩锅 **「💥 炸炉了！」**；平时安安静静守在桌边，陪你把屏幕底边的破落荒山一步步建成温暖仙居。
 
-![青云宗 3D 盲盒桌宠预览](docs/preview_demo.png)
+![青云宗桌宠预览](docs/preview_demo.png)
+
+![第一弹·万物成精 6+1 全家福](docs/series1_family.webp)
+
+![第二弹·青云蠢萌小人团 6+1 全家福](docs/series2_family.webp)
+
+![青云宗室内精装预览](docs/preview_interior.png)
 
 ---
 
-## ✨ 核心特性
+## ✨ 核心特性（V8 纯本地治愈版）
 
-- **🎭 6 个 3D 手脚全动萌娃 + 每人 3 套衣服（共 18 种造型）**：
-  - 1 号痞萌魔童 / 2 号毛绒胖团子 / 3 号软陶粘土丑萌娃 / 4 号三岁半白金小老祖 / 18 号小龅牙贪吃师弟 / 20 号鸡窝头炸炉狂
-  - 每个角色自带 **7 帧手脚独立动作**（站立、正面迈步 A/B、**真侧身步态迈步 A/B**、举双手欢呼、坐地晃脚），双娃具备真实实体碰撞绝不重叠；右键或菜单栏随时切换左娃、右娃与 3 套法袍。
-- **🧘 科学 2 档节奏模式 + 智能降帧省电**：
-  - **专注办公模式（默认）**：80% 安静陪伴不抢视线，每 4～6 分钟演一段短剧、每 2～4 分钟慢慢巡山溜达；待机自动降帧省电，AI 任务和鼠标点击依然 0 延迟即时响应。
-  - **活泼展示模式（拍视频用）**：高频巡山整活，专门适合录屏演示。
-- **🕊️ 全屏独立自由拖拽 + 99% 透明鼠标穿透**：
-  - **大丹炉、横向小丹炉、左娃、右娃 4 个物体全部各自独立**，可拖到屏幕任意角落永久记住位置（含插拔外接屏防丢失保护），空白区域完全鼠标穿透，支持一键开机自启与防双开。
-  - 小丹炉放得越远，任务完成时**金色流光划出的跨屏飞丹抛物线越帅**；平时无任务自动隐藏。
-- **🎬 18 套修仙剧场 & 8 大桌面巡山彩蛋 + 纯鼠标专属互动**：
-  - 内置渡劫劈雷、撒黄符、坐地喝灵奶、三岁半掌门放狠话、偷涮火锅（鼠标靠近会被抓包）、变大白萝卜、骑胖小龙、照铜镜、举小红旗、撑油纸伞挡雷、3D 御剑、敲木鱼，以及**真侧身全屏巡山、扒边探头杀、排小火车、捡盲盒灵石、追鼠标急刹车、三连成丹蹦迪、45 分钟喝水提醒、23 点深夜提灯笼催睡**。
-  - 鼠标专属交互：单击摸头吃醋、双击面对面贴贴/传金丹/猜拳/过招、左右连点追跑、拎起放头顶叠罗汉、骑龙/御剑时点击空中 360° 翻跟头、炸炉点任意娃互相拍灰和好。
-- **🌐 国内外全模型 & 全工具通用**：
-  - **免配置自动联动**：Antigravity、Claude Code（含接入 DeepSeek / Kimi / GLM / Qwen / MiniMax）、Codex CLI、VS Code / Cursor / Trae（Cline & Roo Code）。
-  - **全网页大模型联动**：装上自带的 `browser-extension` 浏览器插件，即刻自动支持 DeepSeek、豆包、Kimi、通义千问、智谱清言、腾讯元宝、文心一言、ChatGPT、Claude、Gemini、Grok、Perplexity。
-  - **极简开放本地接口**：任何脚本/工具向 `http://127.0.0.1:27182` 发一条 HTTP 请求即可触发开炉/成丹/炸炉。
-- **🪶 原生轻量**：macOS 原生 Swift + WKWebView 通用双架构仅 **~3.4 MB**；Windows 原生 .NET 8 + WebView2 独立打包开箱即用，告别 Electron 臃肿体积。
+- **🧸 双弹 14 只原创潮玩角色（6+1 × 2 自由混搭 · 单图 340px Retina 高清 WebP + 60fps 严格 1:1 刚体动效）**：
+  - **第一弹 · 万物成精 6+1**（哑光搪胶脸 × 长毛绒 × 半透明发光琉璃部件）：基础款 `炉心小火灵`、`萤光小灵菇`，盲盒收藏 `落雨小云团`、`浮空小云鲲`、`玉莲小灯灵`、`百年小参宝` + **一弹 SSR `紫霞星云小奶龙`**；
+  - **第二弹 · 青云蠢萌小人团 6+1**（零毛绒 · 电影级真发丝 × 真棉麻丝绸暗纹 × 透粉婴儿肌）：基础款 `呆萌小道童`、`三岁半白胡子老祖`，盲盒收藏 `贪吃小师妹`、`嗜睡小剑修`、`敲木鱼小禅童`、`财迷小账房` + **二弹 SSR `紫金瑞龙小仙童`**；
+  - **全员 14 套专属常驻活体特效 + 专属步态 + 单击触发专属爆发大招**（如小火灵顶部 34% 真火 22 层无缝摇曳、小云团打雷出彩虹、小禅童敲木鱼功德 +99、双 SSR 紫金星河丝带）；
+  - **全员活体微表情与大口啃零食**：随机自然眨眼/连眨、被戳或成丹时 `^ ^` 开心眯眼笑 + 腮红泛光、坐下打瞌睡半眯眼、以及「蠢萌大口啃冰棍/大白胖包/冰糖葫芦」互动剧场；盲盒柜支持一弹/二弹切页与左右娃跨系列自由混搭。
+- **🏔️ 屏幕底边微缩仙山（零倒计时、零催氪、100% 本地存档）**：
+  - 平时默认收起为底边极小半透明气泡（绝不挡干活），点一下即展开无黑盒悬浮小仙山并支持左右拖拽；
+  - 电脑专注办公与 AI 成丹都会自动积攒 **🌿 灵气** 与 **🟡 金丹**（离线回来也能按真实时间补算最多 12 小时灵气）；
+  - 第一章《荒山立基》8 步盖出毛坯草堂 → 第二章《草堂安居》12 件真 3D 家具摆满室内，**灵气够了一键秒落成，没有任何倒计时等待、体力条或加速内购**。
+- **🧘 专注陪伴 & 99% 透明鼠标穿透**：
+  - **专注办公模式（默认）**：低打扰安静陪伴，待机自动降帧省电，AI 任务和鼠标点击 0 延迟响应；
+  - **活泼展示模式**：高频巡山整活，适合录屏展示；
+  - **大丹炉、小丹炉、左娃、右娃 4 个物体全屏独立自由拖拽**，空白区域完全鼠标穿透，关闭仙山精装窗口后桌面 0 残留。
+- **🖼️ 本地修仙战报 & 玉简存档**：
+  - 一键导出 **1080×1920 高清修仙战报海报图**，展示当前荒山/室内实景、境界、专注时长与 AI 炼丹足迹；
+  - 支持 JSON 玉简本地导出/导入，换电脑无缝继承。
+- **🌐 本地编程工具 + 网页大模型联动**：
+  - **免配置自动监听**：Antigravity、Claude Code、Codex CLI、VS Code / Cursor / Trae（Cline & Roo Code）；
+  - **网页大模型扩展**：安装仓库自带的 `browser-extension/`，即可联动 DeepSeek、豆包、Kimi、通义千问、智谱清言、腾讯元宝、ChatGPT、Claude、Gemini 等主流网页 AI；
+  - **通用本地 HTTP 接口**：任何工具向 `http://127.0.0.1:27182/event` 发一条本地请求即可驱动开炉/成丹/炸炉（仅监听本机回环地址，绝不外传数据）。
+- **🪶 原生轻量**：macOS 原生 Swift + WKWebView 通用双架构；Windows 原生 .NET 8 + WebView2 共享同一份 `core/pet_stage.html` 内核，告别 Electron 臃肿内存。
 
 ---
 
 ## 🚀 安装与使用
 
-### 1. macOS（支持 Apple Silicon M1~M4 与 Intel 芯片）
-1. 前往 [Releases](../../releases) 下载 `QingyunPet-macOS-Universal.zip` 并解压得到 **`青云宗AI修仙桌宠.app`**。
-2. 首次打开如遇系统提示「已损坏 / 无法验证开发者」（因未购买商业签名）：打开「终端」粘贴下面这行命令回车即可放行：
+### 1. macOS（支持 Apple Silicon M1~M4 与 Intel）
+1. 前往 [Releases](../../releases) 下载解压得到 **`青云宗AI修仙桌宠.app`**。
+2. 因未购买苹果商业开发者签名，首次打开如提示「无法验证开发者 / 已损坏」，在终端运行以下命令放行：
    ```bash
-   xattr -cr ~/Downloads/青云宗AI修仙桌宠.app && open ~/Downloads/青云宗AI修仙桌宠.app
+   xattr -cr ~/Downloads/V8_青云宗AI修仙桌宠.app && open ~/Downloads/V8_青云宗AI修仙桌宠.app
    ```
-3. 启动后在顶部菜单栏会出现 **`🍼青云宗`**，右键萌娃或点菜单栏即可换角色、换衣服、切专注/活泼模式、开启开机自启或体验摆位模式。
+3. 启动后点击顶部菜单栏 **`🍼青云宗`**，可切换角色、专注/活泼模式、展开或折叠底边小仙山、打开潮玩图鉴与开启开机自启。
 
-**从源码本地构建 macOS 版（无需安装任何第三方依赖）：**
+**从源码本地构建 macOS 版（无需第三方依赖）：**
 ```bash
-python3 macos/build_macos.py --arch universal --out "dist/青云宗AI修仙桌宠.app"
+python3 macos/build_macos.py --arch universal --out "$HOME/Downloads/V8_青云宗AI修仙桌宠.app"
 ```
 
-### 2. Windows 10 / 11（64 位）
-1. 前往 [Releases](../../releases) 下载 `QingyunPet-Windows-x64.zip` 解压后直接双击 `QingyunPet.exe` 即可运行（已内置运行环境，无需额外装 .NET；Win11 自带 WebView2）。
-2. 运行后右键右下角系统托盘图标或直接右键萌娃即可切换角色、换装、调节奏模式、开机自启与演示。
+### 2. Windows 10 / 11（64 位 · Beta）
+> ⚠️ 诚实说明：Windows 宿主与 macOS 共用同一份 `core/pet_stage.html` 内核并保持接口同步，但当前版本尚未在实体 Windows 电脑上完成全流程真机验证，如遇透明穿透或 DPI 缩放异常欢迎提 Issue 反馈。
 
 **从源码构建 Windows 版：**
 ```powershell
@@ -59,16 +68,13 @@ python macos/build_macos.py --html-only windows/pet_main.html
 dotnet publish windows/QingyunPet.csproj -c Release -r win-x64 --self-contained true -o dist/QingyunPet-Windows-x64
 ```
 
-### 3. 联动网页版大模型（DeepSeek / 豆包 / Kimi / 千问 / ChatGPT 等）
-1. 下载解压 `QingyunPet-Browser-Extension.zip`（或直接使用本仓库 `browser-extension/` 目录）。
-2. 在 Chrome / Edge 地址栏打开 `chrome://extensions/` → 开启右上角 **「开发者模式」** → 点击 **「加载已解压的扩展程序」** → 选择 `browser-extension` 文件夹即可。
-3. 保持青云宗桌宠运行，在任意网页 AI 对话时即自动开炉、答完自动跨屏飞金丹！
+### 3. 联动网页版大模型（DeepSeek / 豆包 / Kimi / ChatGPT 等）
+1. 在 Chrome / Edge 打开 `chrome://extensions/` → 开启右上角 **「开发者模式」** → 点击 **「加载已解压的扩展程序」** → 选择本仓库 `browser-extension/` 目录。
+2. 保持青云宗桌宠运行，在网页 AI 对话时即可自动开炉与飞丹。
 
 ---
 
-## 🔌 开发者通用本地接口（接入任意国内/自建模型）
-
-桌宠启动后会在本机仅限回环地址监听 `http://127.0.0.1:27182`：
+## 🔌 本地开发者通用接口（仅本机 `127.0.0.1:27182`）
 
 ```bash
 # 1. 开始任务（亮起小丹炉）
@@ -76,7 +82,7 @@ curl -X POST http://127.0.0.1:27182/event \
   -H "Content-Type: application/json" \
   -d '{"type":"start","id":"job1","title":"DeepSeek 推理中"}'
 
-# 2. 任务完成（金光跨屏飞入大丹炉 → ✨丹成了！）
+# 2. 任务完成（金光飞入大丹炉 → ✨丹成了！）
 curl -X POST http://127.0.0.1:27182/event \
   -H "Content-Type: application/json" \
   -d '{"type":"done","id":"job1"}'
@@ -93,17 +99,20 @@ curl -X POST http://127.0.0.1:27182/event \
 
 ```text
 qingyun-pet/
-├── core/pet_stage.html          # macOS & Windows 共享的 60fps 3D 萌娃动画与交互内核
-├── assets/                      # 6 角色 × 7 帧动作图（含真侧身步态）+ 7 款 3D 道具（共 49 张透明素材）
-├── macos/                       # macOS 原生 Swift 宿主（Universal arm64 + x86_64）
+├── core/pet_stage.html          # macOS & Windows 共享的纯本地 60fps 桌宠与底边小仙山内核
+├── assets/
+│   ├── chars/                   # 双弹 14 只高清透明 WebP 角色（第一弹万物成精 + 第二弹蠢萌小人团）
+│   ├── mountain/                # 19 张荒山与室内 3D 精装高清 WebP 素材
+│   └── *.png                    # 7 款 3D 互动道具（丹炉、御剑、小龙、灵奶等）
+├── macos/                       # macOS 原生 Swift 宿主与 Universal 双架构打包脚本
 ├── windows/                     # Windows 原生 C# (.NET 8 + WebView2) 宿主
-├── browser-extension/           # Chrome / Edge 国内外全网页大模型联动扩展 (Manifest V3)
-└── .github/workflows/release.yml # 打 tag 自动编译发布 macOS + Windows + 插件三件套
+├── browser-extension/           # Chrome / Edge 网页大模型联动扩展 (Manifest V3)
+└── DECISIONS.md                 # 产品路线拍板与排雷记录
 ```
 
 ## 📄 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源，所有角色与道具均为原创 3D 素材，欢迎 Star、Fork 与二次创作！
+本项目基于 [MIT License](LICENSE) 开源，欢迎 Star、Fork 与二次创作。
 
 ## 🤝 社区与友情链接
 
