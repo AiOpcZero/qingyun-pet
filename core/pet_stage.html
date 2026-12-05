@@ -1490,6 +1490,26 @@
     uiScale = mode === "small" ? 0.72 : mode === "medium" ? 0.88 : 1.12;
   }
   function charBaseH() { return Math.round(106 * uiScale); }
+  // Per-character visual face-width alignment scale so Series 1 & Series 2 look identically big-headed & crystal-clear side by side
+  const CHAR_VISUAL_SCALE = {
+    c1_motong:    1.04,
+    c2_maorong:   1.00,
+    c3_niantu:    0.98,
+    c4_laozu:     0.98,
+    c18_baoya:    1.05,
+    c20_jiwo:     1.12,
+    c99_secret:   1.02,
+    s2_daotong:   1.14,
+    s2_laozu:     1.12,
+    s2_shimei:    1.05,
+    s2_jianxiu:   1.14,
+    s2_chantong:  1.12,
+    s2_zhangfang: 1.12,
+    s2_secret:    1.15,
+  };
+  function charDrawH(charKey) {
+    return Math.round(charBaseH() * (CHAR_VISUAL_SCALE[charKey] || 1.0));
+  }
   function cauldronW() { return Math.round(84 * uiScale); }
   function cauldronH() { return Math.round(86 * uiScale); }
   function miniCauldronS() { return Math.round(30 * uiScale); }
@@ -3018,10 +3038,10 @@
       drawStarGlint(tCtx, -w * 0.36, topY + drawH * 0.35, w * 0.036, "#fef08a", 0.26 + 0.45 * bp);
       drawStarGlint(tCtx, w * 0.36, topY + drawH * 0.35, w * 0.036, "#fef08a", 0.26 + 0.45 * (1 - bp));
     } else if (charKey === "s2_jianxiu") {
-      // Jade sword pommel aura (right shoulder x ≈ +0.34w, y ≈ 55%) + continuous slow floating sleepy "z" bubbles!
+      // Jade sword pommel aura (right jaw x ≈ +0.26w, y ≈ 63%) + continuous slow floating sleepy "z" bubbles!
       tCtx.globalCompositeOperation = "lighter";
       const jp = 0.5 + 0.5 * Math.sin(tSec * 2.4 + phaseOff);
-      drawStarGlint(tCtx, w * 0.34, topY + drawH * 0.55, w * (0.052 + 0.024 * jp), "#5eead4", 0.34 + 0.48 * jp);
+      drawStarGlint(tCtx, w * 0.26, topY + drawH * 0.63, w * (0.048 + 0.022 * jp), "#5eead4", 0.34 + 0.48 * jp);
       tCtx.globalCompositeOperation = "source-over";
       for (let zi = 0; zi < 2; zi++) {
         const zp = (tSec * 0.34 + zi * 0.5 + phaseOff * 0.1) % 1;
@@ -3031,27 +3051,27 @@
         tCtx.fillText(zi === 0 ? "z" : "Z", w * (0.28 + zp * 0.22), topY + drawH * (0.24 - zp * 0.22));
       }
     } else if (charKey === "s2_chantong") {
-      // Luminous fresh bodhi leaf aura + soft warm golden Zen halo behind wooden fish
+      // Luminous fresh bodhi leaf aura + soft warm golden Zen halo behind wooden fish (y ≈ 77% on golden 1.53 mega-head)
       tCtx.globalCompositeOperation = "lighter";
       const cp = 0.5 + 0.5 * Math.sin(tSec * 2.7 + phaseOff);
-      drawStarGlint(tCtx, 0, topY + drawH * 0.05, w * (0.050 + 0.024 * cp), "#86efac", 0.35 + 0.50 * cp);
-      const wg = tCtx.createRadialGradient(w * 0.08, topY + drawH * 0.65, 2, w * 0.08, topY + drawH * 0.65, w * 0.26);
+      drawStarGlint(tCtx, 0, topY + drawH * 0.05, w * (0.046 + 0.022 * cp), "#86efac", 0.35 + 0.50 * cp);
+      const wg = tCtx.createRadialGradient(w * 0.05, topY + drawH * 0.77, 2, w * 0.05, topY + drawH * 0.77, w * 0.22);
       wg.addColorStop(0, `rgba(254, 240, 138, ${0.20 + 0.14 * cp})`);
       wg.addColorStop(1, "rgba(250, 204, 21, 0)");
       tCtx.fillStyle = wg;
-      tCtx.beginPath(); tCtx.arc(w * 0.08, topY + drawH * 0.65, w * 0.26, 0, Math.PI * 2); tCtx.fill();
+      tCtx.beginPath(); tCtx.arc(w * 0.05, topY + drawH * 0.77, w * 0.22, 0, Math.PI * 2); tCtx.fill();
     } else if (charKey === "s2_zhangfang") {
-      // Gleaming solid gold yuanbao metallic sparkles + lucky gold glint (y ≈ 59% on mega-head)
+      // Gleaming solid gold yuanbao metallic sparkles + lucky gold glint (y ≈ 70% on golden 1.59 mega-head)
       tCtx.globalCompositeOperation = "lighter";
       const gp = 0.5 + 0.5 * Math.sin(tSec * 3.8 + phaseOff);
-      const yg = tCtx.createRadialGradient(0, topY + drawH * 0.59, 2, 0, topY + drawH * 0.59, w * 0.32);
+      const yg = tCtx.createRadialGradient(0, topY + drawH * 0.70, 2, 0, topY + drawH * 0.70, w * 0.26);
       yg.addColorStop(0, `rgba(254, 249, 195, ${0.30 + 0.18 * gp})`);
       yg.addColorStop(0.55, `rgba(251, 191, 36, ${0.16 + 0.10 * gp})`);
       yg.addColorStop(1, "rgba(245, 158, 11, 0)");
       tCtx.fillStyle = yg;
-      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.59, w * 0.32, 0, Math.PI * 2); tCtx.fill();
-      drawStarGlint(tCtx, -w * 0.14, topY + drawH * 0.56, w * (0.052 + 0.028 * gp), "#fef08a", 0.45 + 0.50 * gp);
-      drawStarGlint(tCtx, w * 0.16, topY + drawH * 0.61, w * (0.046 + 0.024 * (1 - gp)), "#ffffff", 0.40 + 0.50 * (1 - gp));
+      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.70, w * 0.26, 0, Math.PI * 2); tCtx.fill();
+      drawStarGlint(tCtx, -w * 0.10, topY + drawH * 0.68, w * (0.044 + 0.024 * gp), "#fef08a", 0.45 + 0.50 * gp);
+      drawStarGlint(tCtx, w * 0.12, topY + drawH * 0.72, w * (0.040 + 0.020 * (1 - gp)), "#ffffff", 0.40 + 0.50 * (1 - gp));
     } else if (charKey === SECRET_KEY_S2) {
       // Series 2 SSR Celestial Dragon Child: live floating gold halo above bun + glowing miniature gold dragon shimmer + starry cape glints!
       const hp = 0.5 + 0.5 * Math.sin(tSec * 3.2 + phaseOff);
@@ -3063,30 +3083,30 @@
       tCtx.strokeStyle = `rgba(254, 240, 138, ${0.88 + 0.12 * hp})`;
       tCtx.lineWidth = Math.max(2.0, drawH * 0.022);
       tCtx.beginPath();
-      tCtx.ellipse(0, haloY, w * 0.24, drawH * 0.030, 0, 0, Math.PI * 2);
+      tCtx.ellipse(0, haloY, w * 0.22, drawH * 0.030, 0, 0, Math.PI * 2);
       tCtx.stroke();
       tCtx.restore();
 
       tCtx.globalCompositeOperation = "lighter";
-      const hg = tCtx.createRadialGradient(0, haloY, 2, 0, haloY, w * 0.28);
+      const hg = tCtx.createRadialGradient(0, haloY, 2, 0, haloY, w * 0.26);
       hg.addColorStop(0, `rgba(254, 249, 195, ${0.32 + 0.16 * hp})`);
       hg.addColorStop(0.6, `rgba(232, 121, 249, ${0.14 + 0.08 * hp})`);
       hg.addColorStop(1, "rgba(232, 121, 249, 0)");
       tCtx.fillStyle = hg;
-      tCtx.beginPath(); tCtx.arc(0, haloY, w * 0.28, 0, Math.PI * 2); tCtx.fill();
-      // Glowing miniature gold dragon in embrace (x ≈ 0, y ≈ 73%)
-      const dg = tCtx.createRadialGradient(0, topY + drawH * 0.73, 2, 0, topY + drawH * 0.73, w * 0.30);
+      tCtx.beginPath(); tCtx.arc(0, haloY, w * 0.26, 0, Math.PI * 2); tCtx.fill();
+      // Glowing miniature gold dragon in embrace (x ≈ 0, y ≈ 78%)
+      const dg = tCtx.createRadialGradient(0, topY + drawH * 0.78, 2, 0, topY + drawH * 0.78, w * 0.26);
       dg.addColorStop(0, `rgba(254, 249, 195, ${0.32 + 0.18 * hp})`);
       dg.addColorStop(0.6, `rgba(250, 204, 21, ${0.16 + 0.10 * hp})`);
       dg.addColorStop(1, "rgba(250, 204, 21, 0)");
       tCtx.fillStyle = dg;
-      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.73, w * 0.30, 0, Math.PI * 2); tCtx.fill();
+      tCtx.beginPath(); tCtx.arc(0, topY + drawH * 0.78, w * 0.26, 0, Math.PI * 2); tCtx.fill();
       for (let oi = 0; oi < 3; oi++) {
         const ang = tSec * 2.2 + oi * ((Math.PI * 2) / 3) + phaseOff;
-        drawStarGlint(tCtx, Math.cos(ang) * w * 0.24, haloY + Math.sin(ang) * drawH * 0.032, w * 0.054, oi % 2 === 0 ? "#fef08a" : "#f5d0fe", 0.55 + 0.35 * Math.sin(ang));
+        drawStarGlint(tCtx, Math.cos(ang) * w * 0.22, haloY + Math.sin(ang) * drawH * 0.032, w * 0.048, oi % 2 === 0 ? "#fef08a" : "#f5d0fe", 0.55 + 0.35 * Math.sin(ang));
       }
-      drawStarGlint(tCtx, -w * 0.36, topY + drawH * 0.74, w * 0.042, "#f5d0fe", 0.30 + 0.50 * hp);
-      drawStarGlint(tCtx, w * 0.36, topY + drawH * 0.74, w * 0.042, "#fef08a", 0.30 + 0.50 * (1 - hp));
+      drawStarGlint(tCtx, -w * 0.30, topY + drawH * 0.80, w * 0.038, "#f5d0fe", 0.30 + 0.50 * hp);
+      drawStarGlint(tCtx, w * 0.30, topY + drawH * 0.80, w * 0.038, "#fef08a", 0.30 + 0.50 * (1 - hp));
     }
     tCtx.restore();
   }
@@ -3336,10 +3356,10 @@
     s2_daotong:   { lx: 0.340, rx: 0.665, ey: 0.425, erw: 0.088, erh: 0.038, mx: 0.505, my: 0.540, skin: [242, 207, 186] },
     s2_laozu:     { lx: 0.345, rx: 0.655, ey: 0.442, erw: 0.088, erh: 0.042, mx: 0.500, my: 0.535, skin: [242, 207, 188] },
     s2_shimei:    { lx: 0.355, rx: 0.635, ey: 0.365, erw: 0.072, erh: 0.038, mx: 0.495, my: 0.448, skin: [244, 205, 186] },
-    s2_jianxiu:   { lx: 0.348, rx: 0.648, ey: 0.398, erw: 0.082, erh: 0.026, mx: 0.500, my: 0.492, skin: [238, 198, 178] },
-    s2_chantong:  { lx: 0.340, rx: 0.660, ey: 0.382, erw: 0.082, erh: 0.028, mx: 0.500, my: 0.468, skin: [244, 208, 186], alwaysClosed: true },
-    s2_zhangfang: { lx: 0.345, rx: 0.640, ey: 0.342, eyL: 0.338, eyR: 0.348, erw: 0.082, erh: 0.036, mx: 0.490, my: 0.435, skin: [244, 209, 190] },
-    s2_secret:    { lx: 0.335, rx: 0.655, ey: 0.438, erw: 0.088, erh: 0.042, mx: 0.498, my: 0.525, skin: [244, 210, 194] },
+    s2_jianxiu:   { lx: 0.360, rx: 0.640, ey: 0.435, erw: 0.080, erh: 0.028, mx: 0.500, my: 0.542, skin: [238, 198, 178] },
+    s2_chantong:  { lx: 0.345, rx: 0.655, ey: 0.415, erw: 0.082, erh: 0.030, mx: 0.500, my: 0.500, skin: [244, 208, 186], alwaysClosed: true },
+    s2_zhangfang: { lx: 0.375, rx: 0.625, ey: 0.403, eyL: 0.398, eyR: 0.408, erw: 0.074, erh: 0.042, mx: 0.495, my: 0.495, skin: [244, 209, 190] },
+    s2_secret:    { lx: 0.340, rx: 0.655, ey: 0.478, erw: 0.088, erh: 0.046, mx: 0.498, my: 0.568, skin: [244, 210, 194] },
   };
 
   function drawFeatheredLid(tCtx, cx, cy, rx, ry, rgb, alpha = 1) {
@@ -3542,7 +3562,7 @@
   function drawActor(a) {
     const im = getCharFrame(a.charKey, a.animFrame, a.outfit);
     if (!im) return;
-    const h = charBaseH();
+    const h = charDrawH(a.charKey);
     const aspect = (im.naturalWidth || im.width) / Math.max(1, (im.naturalHeight || im.height));
     const drawH = h;
     const w = drawH * aspect;
@@ -3841,7 +3861,7 @@
     ctx.font = '700 11px "PingFang SC", sans-serif';
     const tw = ctx.measureText(a.bubble).width + 18;
     const bx = Math.max(8, Math.min(W - tw - 8, a.x - tw / 2));
-    const by = Math.max(10, a.y - charBaseH() - 32);
+    const by = Math.max(10, a.y - charDrawH(a.charKey) - 32);
     ctx.fillStyle = "rgba(13, 19, 30, 0.93)";
     ctx.beginPath(); ctx.roundRect(bx, by, tw, 23, 9); ctx.fill();
     ctx.strokeStyle = a.bubbleCol || "#f59e0b"; ctx.lineWidth = 1.4; ctx.stroke();
@@ -4228,10 +4248,10 @@
   }
 
   function reportHitBoxesNow(force = false) {
-    const chH = charBaseH(), cW = cauldronW(), cH = cauldronH(), mS = miniCauldronS();
+    const lh = charDrawH(leftA.charKey), rh = charDrawH(rightA.charKey), cW = cauldronW(), cH = cauldronH(), mS = miniCauldronS();
     const rects = [
-      { x: Math.round(leftA.x - chH * 0.48), y: Math.round(leftA.y - chH - 8), w: Math.round(chH * 0.96), h: Math.round(chH + 14) },
-      { x: Math.round(rightA.x - chH * 0.48), y: Math.round(rightA.y - chH - 8), w: Math.round(chH * 0.96), h: Math.round(chH + 14) },
+      { x: Math.round(leftA.x - lh * 0.48), y: Math.round(leftA.y - lh - 8), w: Math.round(lh * 0.96), h: Math.round(lh + 14) },
+      { x: Math.round(rightA.x - rh * 0.48), y: Math.round(rightA.y - rh - 8), w: Math.round(rh * 0.96), h: Math.round(rh + 14) },
       { x: Math.round(cauldron.x - cW * 0.56), y: Math.round(cauldron.y - cH - 6), w: Math.round(cW * 1.12), h: Math.round(cH + 12) },
     ];
     activeTasks.forEach(t => rects.push({ x: Math.round(t.x - mS * 0.7), y: Math.round(t.y - mS * 0.7), w: Math.round(mS * 1.4), h: Math.round(mS * 1.4) }));
@@ -4266,7 +4286,7 @@
   let isDraggingMini = false, dragStartMX = 0, dragStartMY = 0;
 
   function hitActor(a, x, y) {
-    const h = charBaseH();
+    const h = charDrawH(a.charKey);
     return Math.abs(x - a.x) < h * 0.46 && y >= a.y - h - 6 && y <= a.y + 8;
   }
   function hitCauldron(x, y) {
